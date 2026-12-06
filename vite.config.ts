@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
-  base: '/KumoQuiz/',
+  base: '/KumoQuiz-v2/',
   plugins: [
     react(),
     tailwindcss(),
