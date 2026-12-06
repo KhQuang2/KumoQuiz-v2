@@ -1378,56 +1378,55 @@ function App() {
   return (
     <div className="min-h-screen bg-app-bg text-ink transition-colors duration-300">
       <div className="mx-auto flex max-w-7xl flex-col lg:flex-row">
-        <aside className="w-full shrink-0 border-b border-line bg-surface p-5 lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
-          <div className="flex items-center justify-between lg:justify-start lg:gap-3">
-            <div className="flex items-center gap-3">
+        <aside className="w-full shrink-0 border-b border-line bg-surface p-5 lg:sticky lg:top-0 lg:h-screen lg:w-72 lg:border-b-0 lg:border-r lg:p-6">
+          <div className="flex items-center justify-between lg:justify-start lg:gap-3.5">
+            <div className="flex items-center gap-3.5">
               <img
                 src={`${import.meta.env.BASE_URL}app-icon.jpg`}
                 alt="KumoQuiz"
                 className="size-12 rounded-xl object-cover shadow-xs"
               />
-              <div>
-                <p className="text-sm font-bold tracking-tight">KumoQuiz</p>
-                <p className="text-[11px] text-muted">Learning Dashboard</p>
-              </div>
+              <p className="font-display text-lg font-bold tracking-tight text-ink">
+                KumoQuiz
+              </p>
             </div>
             <div className="lg:hidden">{themeControl}</div>
           </div>
 
-          <nav className="mt-5 flex gap-2 overflow-x-auto pb-1 lg:mt-6 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+          <nav className="mt-5 flex gap-2 overflow-x-auto pb-1 lg:mt-7 lg:flex-col lg:gap-2 lg:overflow-visible lg:pb-0">
             <a
               href="#library-section"
-              className="flex shrink-0 items-center gap-2.5 rounded-xl bg-[#E0F2FE] px-3 py-2.5 text-xs font-semibold text-[#0369A1] dark:bg-sky-950/60 dark:text-sky-300"
+              className="flex shrink-0 items-center gap-3 rounded-xl bg-[#E0F2FE] px-4 py-3 text-sm font-semibold text-[#0369A1] dark:bg-sky-950/60 dark:text-sky-300"
             >
-              <LayoutGrid size={16} aria-hidden="true" />
-              Tổng quan & Thư viện
+              <LayoutGrid size={18} aria-hidden="true" />
+              Tổng Quan
             </a>
             <button
               type="button"
               onClick={() => setScreen('history')}
-              className="flex shrink-0 items-center justify-between gap-2.5 rounded-xl bg-[#F5F8FA] px-3 py-2.5 text-left text-xs font-medium text-muted transition hover:text-ink dark:bg-app-bg"
+              className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-[#F5F8FA] px-4 py-3 text-left text-sm font-medium text-muted transition hover:text-ink dark:bg-app-bg"
             >
-              <span className="inline-flex items-center gap-2.5">
-                <History size={16} aria-hidden="true" />
+              <span className="inline-flex items-center gap-3">
+                <History size={18} aria-hidden="true" />
                 Lịch sử làm bài
               </span>
-              <span className="rounded-full bg-app-bg px-2 py-0.5 text-[11px]">
+              <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">
                 {attemptStats.count}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setScreen('catalog')}
-              className="flex shrink-0 items-center gap-2.5 rounded-xl bg-[#F5F8FA] px-3 py-2.5 text-left text-xs font-medium text-muted transition hover:text-ink dark:bg-app-bg"
+              className="flex shrink-0 items-center gap-3 rounded-xl bg-[#F5F8FA] px-4 py-3 text-left text-sm font-medium text-muted transition hover:text-ink dark:bg-app-bg"
             >
-              <Share2 size={16} aria-hidden="true" />
+              <Share2 size={18} aria-hidden="true" />
               Cài đặt
             </button>
           </nav>
 
-          <div className="mt-6 hidden rounded-2xl border border-line bg-app-bg p-4 lg:block">
-            <p className="text-xs font-semibold text-ink">Tạo / Tải đề mới</p>
-            <p className="mt-1 text-[11px] leading-5 text-muted">
+          <div className="mt-7 hidden rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/40 p-5 dark:border-sky-800/50 dark:bg-sky-950/20 lg:block">
+            <p className="text-sm font-bold text-ink">Tạo / Tải đề mới</p>
+            <p className="mt-1 text-xs leading-5 text-muted">
               Hỗ trợ .DOCX, .PDF 1–2 cột, .ZIP hoặc tạo đề trống.
             </p>
             <button
@@ -1437,9 +1436,9 @@ function App() {
                 setPasteContent('')
                 setShowPasteModal(true)
               }}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-accent py-2 text-xs font-semibold text-white transition hover:opacity-90 dark:text-[#111827]"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0284C7] py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0369A1] dark:bg-sky-500 dark:text-[#0F172A] dark:hover:bg-sky-400"
             >
-              <Plus size={14} aria-hidden="true" />
+              <Plus size={18} aria-hidden="true" />
               Tạo / Tải đề mới
             </button>
           </div>
@@ -1496,12 +1495,9 @@ function App() {
 
           <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-                Xin chào, sẵn sàng ôn tập chưa?
+              <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0284C7] dark:text-sky-400 sm:text-4xl">
+                Xin chào
               </h1>
-              <p className="mt-1 text-sm text-muted">
-                Dữ liệu được lưu cục bộ an toàn trong IndexedDB của trình duyệt.
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button

@@ -58,6 +58,18 @@ export function QuizHistoryPage({
     setAttempts((current) => current.filter((item) => item.id !== id))
   }
 
+  async function handleClearAllAttempts(): Promise<void> {
+    if (
+      !window.confirm(
+        'Bạn có chắc muốn xóa toàn bộ lịch sử làm bài? Hành động này không thể hoàn tác.',
+      )
+    ) {
+      return
+    }
+    await db.attempts.clear()
+    setAttempts([])
+  }
+
   return (
     <main className="min-h-screen bg-app-bg px-4 py-8 text-ink sm:px-6 sm:py-10">
       <div className="mx-auto max-w-5xl">
@@ -78,7 +90,19 @@ export function QuizHistoryPage({
               <h1 className="text-xl font-bold sm:text-2xl">Lịch sử làm bài</h1>
             </div>
           </div>
-          {themeControl}
+          <div className="flex items-center gap-2">
+            {attempts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleClearAllAttempts()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-surface px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/30"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Xóa tất cả
+              </button>
+            )}
+            {themeControl}
+          </div>
         </header>
 
         {loading ? (
