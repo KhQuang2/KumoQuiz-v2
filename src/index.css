@@ -10,48 +10,65 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --font-sans: "Be Vietnam Pro", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", sans-serif;
 }
 
 :root {
   color-scheme: light;
-  --app-bg: #F7F6F2;
+  --app-bg: #F1F5F9;
   --surface: #FFFFFF;
-  --line: #E5E4DF;
-  --ink: #27272A;
-  --muted: #71717A;
-  --accent: #0F766E;
+  --line: #E2E8F0;
+  --ink: #0F172A;
+  --muted: #475569;
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --accent-soft: #E0F2FE;
+  --accent-border: #BAE6FD;
+  --warm-amber: #B45309;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
     color-scheme: dark;
-    --app-bg: #18181B;
-    --surface: #222226;
-    --line: #2E2E32;
-    --ink: #E4E4E7;
-    --muted: #A1A1AA;
-    --accent: #14B8A6;
+    --app-bg: #161513;
+    --surface: #1F1E1B;
+    --line: #2E2C27;
+    --ink: #F5F5F4;
+    --muted: #A8A29E;
+    --accent: #818CF8;
+    --accent-hover: #6366F1;
+    --accent-soft: rgba(129, 140, 248, 0.14);
+    --accent-border: rgba(129, 140, 248, 0.32);
+    --warm-amber: #F59E0B;
   }
 }
 
 :root.dark {
   color-scheme: dark;
-  --app-bg: #18181B;
-  --surface: #222226;
-  --line: #2E2E32;
-  --ink: #E4E4E7;
-  --muted: #A1A1AA;
-  --accent: #14B8A6;
+  --app-bg: #161513;
+  --surface: #1F1E1B;
+  --line: #2E2C27;
+  --ink: #F5F5F4;
+  --muted: #A8A29E;
+  --accent: #818CF8;
+  --accent-hover: #6366F1;
+  --accent-soft: rgba(129, 140, 248, 0.14);
+  --accent-border: rgba(129, 140, 248, 0.32);
+  --warm-amber: #F59E0B;
 }
 
 :root.light {
   color-scheme: light;
-  --app-bg: #F7F6F2;
+  --app-bg: #F1F5F9;
   --surface: #FFFFFF;
-  --line: #E5E4DF;
-  --ink: #27272A;
-  --muted: #71717A;
-  --accent: #0F766E;
+  --line: #E2E8F0;
+  --ink: #0F172A;
+  --muted: #475569;
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --accent-soft: #E0F2FE;
+  --accent-border: #BAE6FD;
+  --warm-amber: #B45309;
 }
 
 * {
@@ -63,6 +80,13 @@ body {
   min-height: 100vh;
   margin: 0;
   font-family: "Be Vietnam Pro", sans-serif;
+  background-color: var(--app-bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: "Plus Jakarta Sans", "Be Vietnam Pro", sans-serif;
 }
 
 button {

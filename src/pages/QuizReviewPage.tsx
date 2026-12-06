@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import {
   ArrowLeft,
@@ -13,12 +14,15 @@ import {
   ChevronUp,
   ClipboardPaste,
   FileText,
+  HelpCircle,
   LoaderCircle,
   Play,
   Plus,
+  Save,
   Search,
   Trash2,
   Undo2,
+  UploadCloud,
   X,
 } from 'lucide-react'
 import { QuestionEditorCard } from '../components/QuestionEditorCard'
@@ -35,9 +39,14 @@ import {
   parseBulkAnswerKey,
   recalculateQuestionMeta,
 } from '../utils/quizEditorHelpers'
+import {
+  loadAdminConfig,
+  publishQuizToGithub,
+} from '../utils/githubPublish'
 
 interface QuizReviewPageProps {
   quizId: string
+  themeControl?: ReactNode
   onBackToHome: () => void
   onStartQuiz: (quizId: string) => void
 }
@@ -84,6 +93,7 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 
 export function QuizReviewPage({
   quizId,
+  themeControl,
   onBackToHome,
   onStartQuiz,
 }: QuizReviewPageProps) {
@@ -95,6 +105,13 @@ export function QuizReviewPage({
   const [loadedQuizId, setLoadedQuizId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved')
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('kumoquiz-auto-save') !== 'false'
+    } catch {
+      return true
+    }
+  })
   const [revision, setRevision] = useState(0)
   const revisionRef = useRef(0)
   const savedRevisionRef = useRef(0)
@@ -113,6 +130,10 @@ export function QuizReviewPage({
     null,
   )
   const [startingQuiz, setStartingQuiz] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [publishNotice, setPublishNotice] = useState<string | null>(null)
+  const [showShortcuts, setShowShortcuts] = useState(false)
+  const adminConfig = useMemo(() => loadAdminConfig(), [])
   const cardElements = useRef<Record<string, HTMLDivElement | null>>({})
 
   useLayoutEffect(() => {
@@ -176,6 +197,7 @@ export function QuizReviewPage({
 
   useEffect(() => {
     if (
+      !autoSaveEnabled ||
       !quiz ||
       quiz.id !== quizId ||
       revision === 0 ||
@@ -206,7 +228,7 @@ export function QuizReviewPage({
       active = false
       window.clearTimeout(timeout)
     }
-  }, [mediaMap, quiz, quizId, revision])
+  }, [autoSaveEnabled, mediaMap, quiz, quizId, revision])
 
   const markChanged = useCallback(() => {
     revisionRef.current += 1
@@ -588,6 +610,36 @@ export function QuizReviewPage({
     markChanged()
   }
 
+  async function handlePublish(): Promise<void> {
+    if (!quiz || !adminConfig || publishing) return
+    const customCode = window.prompt(
+      'Nhập mã chia sẻ cho bộ đề này (để trống để tự tạo mã ngắn):',
+      '',
+    )
+    if (customCode === null) return
+
+    setPublishing(true)
+    setError(null)
+    setPublishNotice(null)
+    try {
+      await saveQuizWithMedia(quiz, mediaAssets)
+      savedRevisionRef.current = revisionRef.current
+      setSaveStatus('saved')
+      const result = await publishQuizToGithub(
+        quiz.id,
+        adminConfig,
+        customCode,
+      )
+      setPublishNotice(
+        `Đã xuất bản "${quiz.title}" (v${result.version})! Mã chia sẻ: ${result.shareCode}`,
+      )
+    } catch (cause) {
+      setError(`Không thể xuất bản lên GitHub: ${getErrorMessage(cause)}`)
+    } finally {
+      setPublishing(false)
+    }
+  }
+
   async function startQuiz(): Promise<void> {
     if (!quiz || startingQuiz) return
     setStartingQuiz(true)
@@ -650,9 +702,9 @@ export function QuizReviewPage({
         return
       }
 
-      const optionIndex = /^[1-4]$/.test(key)
+      const optionIndex = /^[1-6]$/.test(key)
         ? Number(key) - 1
-        : /^[a-d]$/.test(key)
+        : /^[a-f]$/.test(key)
           ? key.charCodeAt(0) - 97
           : -1
       if (optionIndex < 0) return
@@ -690,12 +742,42 @@ export function QuizReviewPage({
     visibleQuestions,
   ])
 
-  const saveStatusLabel = {
-    saved: 'Đã lưu tự động',
-    pending: 'Đang lưu...',
-    saving: 'Đang lưu...',
-    error: 'Lỗi lưu',
-  }[saveStatus]
+  const saveStatusLabel =
+    !autoSaveEnabled && saveStatus === 'pending'
+      ? 'Chưa lưu'
+      : {
+          saved: 'Đã lưu',
+          pending: 'Đang lưu...',
+          saving: 'Đang lưu...',
+          error: 'Lỗi lưu',
+        }[saveStatus]
+
+  function toggleAutoSave(): void {
+    setAutoSaveEnabled((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('kumoquiz-auto-save', String(next))
+      } catch {
+        // Bỏ qua nếu localStorage bị chặn
+      }
+      return next
+    })
+  }
+
+  async function saveAndExit(): Promise<void> {
+    if (!quiz) return
+    setSaveStatus('saving')
+    setError(null)
+    try {
+      await saveQuizWithMedia(quiz, mediaAssets)
+      savedRevisionRef.current = revisionRef.current
+      setSaveStatus('saved')
+      onBackToHome()
+    } catch (cause) {
+      setSaveStatus('error')
+      setError(`Không thể lưu bộ đề: ${getErrorMessage(cause)}`)
+    }
+  }
 
   if (loadedQuizId !== quizId) {
     return (
@@ -735,7 +817,7 @@ export function QuizReviewPage({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={onBackToHome}
+              onClick={() => void backToHome()}
               aria-label="Về thư viện đề"
               className="rounded-xl p-2 text-muted transition hover:bg-surface hover:text-ink"
             >
@@ -764,7 +846,71 @@ export function QuizReviewPage({
               )}
               {saveStatusLabel}
             </span>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-muted">
+              <span>Tự động lưu</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoSaveEnabled}
+                onClick={toggleAutoSave}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  autoSaveEnabled ? 'bg-accent' : 'bg-line'
+                }`}
+              >
+                <span
+                  className={`inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                    autoSaveEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </label>
+            <button
+              type="button"
+              onClick={() => void saveAndExit()}
+              disabled={saveStatus === 'saving'}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+            >
+              <Save size={14} aria-hidden="true" />
+              Lưu & Thoát
+            </button>
+            {adminConfig && (
+              <button
+                type="button"
+                onClick={() => void handlePublish()}
+                disabled={publishing}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-accent bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20 disabled:opacity-50"
+              >
+                {publishing ? (
+                  <LoaderCircle className="animate-spin" size={14} />
+                ) : (
+                  <UploadCloud size={14} aria-hidden="true" />
+                )}
+                Xuất bản
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowShortcuts((shown) => !shown)}
+              aria-expanded={showShortcuts}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-muted transition hover:border-accent hover:text-accent"
+            >
+              <HelpCircle size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Phím tắt</span>
+            </button>
+            {themeControl}
           </div>
+
+          {showShortcuts && (
+            <div className="mt-3 rounded-2xl border border-line bg-surface p-3 text-xs text-muted shadow-xs">
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                <span><strong className="text-ink">A–F</strong> / <strong className="text-ink">1–6</strong>: Gán nhanh đáp án & chuyển câu</span>
+                <span><strong className="text-ink">↑ / ↓</strong>: Di chuyển giữa các câu</span>
+                <span><strong className="text-ink">Ctrl + Z</strong>: Hoàn tác</span>
+                <span><strong className="text-ink">Ctrl + V</strong>: Dán ảnh vào câu</span>
+                <span><strong className="text-ink">Shift + Kéo</strong> (trên PDF): Cắt nhanh ảnh</span>
+              </div>
+            </div>
+          )}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-medium text-muted">
@@ -905,6 +1051,14 @@ export function QuizReviewPage({
               role="alert"
             >
               {error}
+            </p>
+          )}
+          {publishNotice && (
+            <p
+              className="mt-3 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-ink"
+              role="status"
+            >
+              {publishNotice}
             </p>
           )}
         </div>

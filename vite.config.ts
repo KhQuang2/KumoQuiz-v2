@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'KumoQuiz',
         description:
           'Ứng dụng luyện tập và quản lý ngân hàng đề trắc nghiệm offline',
-        theme_color: '#0F766E',
-        background_color: '#F7F6F2',
+        theme_color: '#0284C7',
+        background_color: '#F1F5F9',
         display: 'standalone',
         start_url: '/KumoQuiz/',
         scope: '/KumoQuiz/',

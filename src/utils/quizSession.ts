@@ -4,9 +4,13 @@ export interface QuizSessionConfig {
   mode: QuizAttempt['mode']
   shuffleQuestions: boolean
   shuffleOptions: boolean
+  autoAdvance?: boolean
+  autoAdvanceSeconds?: number
   filterSection?: string
+  filterSections?: string[]
   onlyQuestionIds?: string[]
   timeLimitMinutes?: number
+  questionLimit?: number
 }
 
 export interface QuizScore {
@@ -60,20 +64,35 @@ export function prepareSessionQuestions(
       ? undefined
       : new Set(config.onlyQuestionIds)
 
+  const allowedSections =
+    config.filterSections && config.filterSections.length > 0
+      ? new Set(config.filterSections)
+      : undefined
+
   const filteredQuestions = questions.filter(
     (question) =>
       (config.filterSection === undefined ||
         question.section === config.filterSection) &&
+      (allowedSections === undefined ||
+        (question.section !== undefined &&
+          allowedSections.has(question.section))) &&
       (allowedIds === undefined || allowedIds.has(question.id)),
   )
 
-  const preparedQuestions = config.shuffleQuestions
+  const shuffledOrOrdered = config.shuffleQuestions
     ? fisherYatesShuffle(filteredQuestions)
     : filteredQuestions
 
-  if (!config.shuffleOptions) return preparedQuestions
+  const limitedQuestions =
+    config.questionLimit !== undefined &&
+    Number.isFinite(config.questionLimit) &&
+    config.questionLimit > 0
+      ? shuffledOrOrdered.slice(0, Math.floor(config.questionLimit))
+      : shuffledOrOrdered
 
-  return preparedQuestions.map((question) =>
+  if (!config.shuffleOptions) return limitedQuestions
+
+  return limitedQuestions.map((question) =>
     question.lockShuffleOptions
       ? question
       : { ...question, options: shuffleOptions(question.options) },

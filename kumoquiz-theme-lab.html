@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="vi" data-theme="zen">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="KumoQuiz Theme Lab — thử nhanh ba phong cách giao diện làm bài."
+    />
+    <title>KumoQuiz — Theme Lab</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Libre+Baskerville:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root[data-theme="zen"] {
+        color-scheme: light;
+        --page: #fffbeb;
+        --surface: #fffefa;
+        --surface-soft: #f7f1df;
+        --ink: #0f172a;
+        --muted: #78716c;
+        --line: #e7dfcc;
+        --primary: #78716c;
+        --primary-strong: #57534e;
+        --accent: #d97706;
+        --selected: #fff5dd;
+        --success: #466349;
+        --success-soft: #edf4e9;
+        --display-font: "Cormorant Garamond", Georgia, serif;
+        --body-font: "Libre Baskerville", Georgia, serif;
+        --radius: 22px;
+        --shadow: 0 2px 12px rgb(89 70 35 / 5%);
+        --page-decoration: radial-gradient(#d9ccb0 0.7px, transparent 0.7px);
+      }
+
+      :root[data-theme="bento"] {
+        color-scheme: light;
+        --page: #eef2ff;
+        --surface: #ffffff;
+        --surface-soft: #f4f5ff;
+        --ink: #1e1b4b;
+        --muted: #666b86;
+        --line: #d9def8;
+        --primary: #4f46e5;
+        --primary-strong: #3730a3;
+        --accent: #ea580c;
+        --selected: #eeedff;
+        --success: #166534;
+        --success-soft: #effaf2;
+        --display-font: "Plus Jakarta Sans", Arial, sans-serif;
+        --body-font: "Plus Jakarta Sans", Arial, sans-serif;
+        --radius: 20px;
+        --shadow: 0 12px 32px rgb(58 65 130 / 8%);
+        --page-decoration: none;
+      }
+
+      :root[data-theme="focus"] {
+        color-scheme: light;
+        --page: #f8fafc;
+        --surface: #ffffff;
+        --surface-soft: #f1f5f9;
+        --ink: #020617;
+        --muted: #475569;
+        --line: #cbd5e1;
+        --primary: #0369a1;
+        --primary-strong: #075985;
+        --accent: #0369a1;
+        --selected: #e0f2fe;
+        --success: #14532d;
+        --success-soft: #f0fdf4;
+        --display-font: "Inter", Arial, sans-serif;
+        --body-font: "Inter", Arial, sans-serif;
+        --radius: 12px;
+        --shadow: none;
+        --page-decoration: none;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-height: 100vh;
+        margin: 0;
+        color: var(--ink);
+        background-color: var(--page);
+        background-image: var(--page-decoration);
+        background-size: 18px 18px;
+        font-family: var(--body-font);
+        font-size: 14px;
+        line-height: 1.65;
+        transition: background-color 220ms ease, color 220ms ease;
+      }
+
+      button {
+        color: inherit;
+        font: inherit;
+      }
+
+      .font-display {
+        font-family: var(--display-font);
+      }
+
+      .theme-toolbar,
+      .quiz-card,
+      .side-card,
+      .progress-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        transition:
+          background-color 220ms ease,
+          border-color 220ms ease,
+          border-radius 220ms ease,
+          box-shadow 220ms ease;
+      }
+
+      .theme-button {
+        display: inline-flex;
+        min-height: 42px;
+        align-items: center;
+        gap: 9px;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        padding: 8px 12px;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.25;
+        text-align: left;
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+      }
+
+      .theme-button:hover {
+        color: var(--ink);
+        background: var(--surface-soft);
+      }
+
+      .theme-button[aria-pressed="true"] {
+        border-color: var(--line);
+        color: var(--primary-strong);
+        background: var(--selected);
+      }
+
+      .theme-icon {
+        display: grid;
+        width: 25px;
+        height: 25px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: 8px;
+        color: var(--primary-strong);
+        background: var(--surface-soft);
+        font-size: 12px;
+      }
+
+      .theme-button[aria-pressed="true"] .theme-icon {
+        color: #fff;
+        background: var(--primary);
+      }
+
+      .card-heading {
+        font-family: var(--display-font);
+      }
+
+      .progress-track {
+        height: 8px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--surface-soft);
+      }
+
+      .progress-fill {
+        width: 68%;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--primary);
+        transition: background-color 220ms ease;
+      }
+
+      .answer-option {
+        display: flex;
+        width: 100%;
+        min-height: 58px;
+        align-items: center;
+        gap: 14px;
+        border: 1px solid var(--line);
+        border-radius: calc(var(--radius) * 0.68);
+        padding: 12px 15px;
+        color: var(--ink);
+        background: var(--surface);
+        cursor: pointer;
+        text-align: left;
+        transition:
+          background-color 160ms ease,
+          border-color 160ms ease,
+          transform 160ms ease;
+      }
+
+      .answer-option:hover {
+        border-color: var(--primary);
+        transform: translateY(-1px);
+      }
+
+      .answer-option[aria-pressed="true"] {
+        border-color: var(--primary);
+        background: var(--selected);
+      }
+
+      .answer-letter {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 auto;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        color: var(--muted);
+        background: var(--surface);
+        font-family: var(--display-font);
+        font-size: 15px;
+        font-weight: 700;
+      }
+
+      .answer-option[aria-pressed="true"] .answer-letter {
+        border-color: var(--primary);
+        color: #fff;
+        background: var(--primary);
+      }
+
+      .explanation-card {
+        border: 1px solid color-mix(in srgb, var(--success) 20%, var(--line));
+        border-radius: calc(var(--radius) * 0.72);
+        background: var(--success-soft);
+      }
+
+      .question-dot {
+        display: grid;
+        width: 33px;
+        height: 33px;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        color: var(--muted);
+        background: var(--surface);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .question-dot.done {
+        border-color: transparent;
+        color: var(--primary-strong);
+        background: var(--selected);
+      }
+
+      .question-dot.current {
+        border-color: var(--primary);
+        color: #fff;
+        background: var(--primary);
+      }
+
+      .theme-focus .quiz-card {
+        border-width: 2px;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+
+      math {
+        font-family: "Cambria Math", "Times New Roman", serif;
+        font-size: 1.32em;
+      }
+
+      @media (max-width: 640px) {
+        .theme-button {
+          min-height: 40px;
+          justify-content: center;
+          padding: 7px 8px;
+        }
+
+        .theme-button-label {
+          max-width: 78px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="min-h-screen px-4 pb-12 pt-4 sm:px-6 sm:pt-6 lg:px-8">
+      <div class="mx-auto max-w-6xl">
+        <header class="theme-toolbar sticky top-3 z-10 mb-8 flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <a class="flex items-center gap-3 no-underline" href="#" aria-label="KumoQuiz, trang chủ">
+            <span
+              class="grid h-10 w-10 place-items-center rounded-xl text-lg font-bold text-white"
+              style="background: var(--primary)"
+              aria-hidden="true"
+            >
+              K
+            </span>
+            <span>
+              <span class="block text-sm font-extrabold tracking-tight">KumoQuiz</span>
+              <span class="block text-[11px] text-[var(--muted)]">Theme Lab</span>
+            </span>
+          </a>
+
+          <nav
+            class="flex items-center gap-1 rounded-2xl bg-[var(--surface-soft)] p-1"
+            aria-label="Chọn phong cách thiết kế"
+          >
+            <button class="theme-button" type="button" data-theme-choice="zen" aria-pressed="true">
+              <span class="theme-icon font-display" aria-hidden="true">Aa</span>
+              <span class="theme-button-label">Zen Paper</span>
+            </button>
+            <button class="theme-button" type="button" data-theme-choice="bento" aria-pressed="false">
+              <span class="theme-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+                  <rect x="1" y="1" width="6" height="6" rx="1.5"></rect>
+                  <rect x="9" y="1" width="6" height="6" rx="1.5"></rect>
+                  <rect x="1" y="9" width="6" height="6" rx="1.5"></rect>
+                  <rect x="9" y="9" width="6" height="6" rx="1.5"></rect>
+                </svg>
+              </span>
+              <span class="theme-button-label">Bento SaaS</span>
+            </button>
+            <button class="theme-button" type="button" data-theme-choice="focus" aria-pressed="false">
+              <span class="theme-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <circle cx="8" cy="8" r="5.5"></circle>
+                  <circle cx="8" cy="8" r="1.5" fill="currentColor"></circle>
+                </svg>
+              </span>
+              <span class="theme-button-label">Focus</span>
+            </button>
+          </nav>
+
+          <span
+            id="theme-status"
+            class="sr-only text-xs font-medium text-[var(--muted)] sm:not-sr-only sm:block"
+            role="status"
+            aria-live="polite"
+          >
+            Đang xem: Zen Paper / Editorial
+          </span>
+        </header>
+
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--muted)]">
+          <p class="m-0">
+            <span class="font-semibold text-[var(--ink)]">Luyện tập</span>
+            <span class="mx-2 opacity-50">/</span>
+            Toán học
+            <span class="mx-2 opacity-50">/</span>
+            Đại số
+          </p>
+          <span class="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5">
+            Đề ôn tập học kỳ · 25 câu
+          </span>
+        </div>
+
+        <section class="mb-6" aria-labelledby="page-title">
+          <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p class="mb-1 text-xs font-bold uppercase tracking-[0.16em] text-[var(--primary)]">
+                Phiên làm bài
+              </p>
+              <h1 id="page-title" class="font-display m-0 text-3xl font-semibold tracking-tight sm:text-4xl">
+                Đại số căn bản
+              </h1>
+            </div>
+            <div class="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold tabular-nums">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.5"></circle>
+                <path d="M10 5.5v4.8l3.2 1.8"></path>
+              </svg>
+              <span>00:28:41</span>
+              <span class="text-xs font-medium text-[var(--muted)]">còn lại</span>
+            </div>
+          </div>
+
+          <div class="progress-card p-4 sm:p-5">
+            <div class="mb-3 flex items-center justify-between gap-4 text-xs sm:text-sm">
+              <span class="font-semibold">Tiến độ làm bài</span>
+              <span class="font-semibold tabular-nums text-[var(--primary)]">17 / 25 câu <span class="ml-1 text-[var(--muted)]">· 68%</span></span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-label="Tiến độ làm bài" aria-valuenow="68" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-fill"></div>
+            </div>
+          </div>
+        </section>
+
+        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(250px,0.8fr)]">
+          <section class="quiz-card p-5 sm:p-8" aria-labelledby="question-title">
+            <div class="mb-6 flex items-center justify-between gap-3">
+              <span class="rounded-full bg-[var(--surface-soft)] px-3 py-1 text-xs font-bold text-[var(--primary-strong)]">
+                Câu 17
+              </span>
+              <span class="text-xs font-medium text-[var(--muted)]">Mức độ: Trung bình</span>
+            </div>
+
+            <h2 id="question-title" class="card-heading mb-4 text-2xl font-semibold leading-snug sm:text-[30px]">
+              Cho phương trình <span class="whitespace-nowrap">x<sup>2</sup> − 5x + 6 = 0</span>.
+              Tổng hai nghiệm của phương trình là bao nhiêu?
+            </h2>
+            <p class="mb-5 text-sm leading-7 text-[var(--muted)]">
+              Có thể dùng công thức nghiệm tổng quát với biệt thức
+              <span class="font-semibold text-[var(--ink)]">Δ = b² − 4ac</span> để kiểm tra.
+            </p>
+
+            <div class="mb-7 overflow-x-auto rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)] px-4 py-5 text-center sm:px-6">
+              <p class="mb-2 text-[10px] font-bold uppercase tracking-[0.17em] text-[var(--muted)]">
+                Công thức nghiệm
+              </p>
+              <math display="block" aria-label="x bằng âm b cộng hoặc trừ căn b bình phương trừ bốn a c, chia cho hai a">
+                <mi>x</mi>
+                <mo>=</mo>
+                <mfrac>
+                  <mrow>
+                    <mo>−</mo><mi>b</mi><mo>±</mo>
+                    <msqrt>
+                      <msup><mi>b</mi><mn>2</mn></msup>
+                      <mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi>
+                    </msqrt>
+                  </mrow>
+                  <mrow><mn>2</mn><mi>a</mi></mrow>
+                </mfrac>
+              </math>
+            </div>
+
+            <fieldset class="m-0 border-0 p-0">
+              <legend class="mb-3 text-sm font-bold">Chọn một đáp án</legend>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <button class="answer-option" type="button" data-answer="A" aria-pressed="false">
+                  <span class="answer-letter">A</span>
+                  <span class="font-semibold">4</span>
+                </button>
+                <button class="answer-option" type="button" data-answer="B" aria-pressed="true">
+                  <span class="answer-letter">B</span>
+                  <span class="font-semibold">5</span>
+                  <svg class="ml-auto text-[var(--success)]" viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-label="Đáp án đúng">
+                    <path d="m4 10 4 4 8-8"></path>
+                  </svg>
+                </button>
+                <button class="answer-option" type="button" data-answer="C" aria-pressed="false">
+                  <span class="answer-letter">C</span>
+                  <span class="font-semibold">6</span>
+                </button>
+                <button class="answer-option" type="button" data-answer="D" aria-pressed="false">
+                  <span class="answer-letter">D</span>
+                  <span class="font-semibold">7</span>
+                </button>
+              </div>
+            </fieldset>
+
+            <div id="answer-feedback" class="explanation-card mt-6 p-4 sm:p-5" role="status" aria-live="polite">
+              <div class="mb-2 flex items-center gap-2">
+                <svg class="text-[var(--success)]" viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="10" cy="10" r="7.2"></circle>
+                  <path d="M10 9v4m0-6h.01"></path>
+                </svg>
+                <h3 id="feedback-title" class="m-0 text-sm font-bold text-[var(--success)]">
+                  Chính xác! Đáp án B
+                </h3>
+              </div>
+              <p id="feedback-body" class="m-0 text-sm leading-7 text-[var(--ink)]">
+                Theo định lý Viète, tổng hai nghiệm là <strong>S = −b/a = 5</strong>.
+                Thật vậy, phương trình phân tích thành <strong>(x − 2)(x − 3) = 0</strong>,
+                nên hai nghiệm là 2 và 3.
+              </p>
+            </div>
+
+            <div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
+              <button class="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--surface-soft)]" type="button">
+                ← Câu trước
+              </button>
+              <button class="rounded-xl px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90" style="background: var(--primary)" type="button">
+                Câu tiếp theo →
+              </button>
+            </div>
+          </section>
+
+          <aside class="grid gap-5" aria-label="Thông tin bài thi">
+            <section class="side-card p-5" aria-labelledby="overview-title">
+              <div class="mb-4 flex items-center justify-between">
+                <h2 id="overview-title" class="card-heading m-0 text-lg font-semibold">Bài làm của bạn</h2>
+                <span class="text-xs font-semibold text-[var(--muted)]">25 câu</span>
+              </div>
+              <div class="mb-4 grid grid-cols-2 gap-3">
+                <div class="rounded-2xl bg-[var(--surface-soft)] p-3">
+                  <p class="m-0 text-xs text-[var(--muted)]">Đã trả lời</p>
+                  <p class="mb-0 mt-1 text-xl font-bold tabular-nums">16 <span class="text-xs font-medium text-[var(--muted)]">câu</span></p>
+                </div>
+                <div class="rounded-2xl bg-[var(--surface-soft)] p-3">
+                  <p class="m-0 text-xs text-[var(--muted)]">Còn lại</p>
+                  <p class="mb-0 mt-1 text-xl font-bold tabular-nums">9 <span class="text-xs font-medium text-[var(--muted)]">câu</span></p>
+                </div>
+              </div>
+              <div class="grid grid-cols-5 gap-2" aria-label="Điều hướng câu hỏi">
+                <span class="question-dot done">1</span>
+                <span class="question-dot done">2</span>
+                <span class="question-dot done">3</span>
+                <span class="question-dot done">4</span>
+                <span class="question-dot done">5</span>
+                <span class="question-dot done">6</span>
+                <span class="question-dot done">7</span>
+                <span class="question-dot done">8</span>
+                <span class="question-dot done">9</span>
+                <span class="question-dot done">10</span>
+                <span class="question-dot done">11</span>
+                <span class="question-dot done">12</span>
+                <span class="question-dot done">13</span>
+                <span class="question-dot done">14</span>
+                <span class="question-dot done">15</span>
+                <span class="question-dot done">16</span>
+                <span class="question-dot current" aria-current="step">17</span>
+                <span class="question-dot">18</span>
+                <span class="question-dot">19</span>
+                <span class="question-dot">20</span>
+              </div>
+              <p class="mb-0 mt-4 text-xs leading-5 text-[var(--muted)]">
+                Câu màu xanh là câu đã hoàn thành. Câu viền đậm là vị trí hiện tại.
+              </p>
+            </section>
+
+            <section class="side-card p-5" aria-labelledby="tip-title">
+              <div class="mb-3 flex items-center gap-2">
+                <span class="grid h-8 w-8 place-items-center rounded-xl bg-[var(--selected)] text-[var(--primary-strong)]" aria-hidden="true">✦</span>
+                <h2 id="tip-title" class="card-heading m-0 text-lg font-semibold">Mẹo ôn tập</h2>
+              </div>
+              <p class="m-0 text-sm leading-7 text-[var(--muted)]">
+                Với phương trình bậc hai <strong class="text-[var(--ink)]">ax² + bx + c = 0</strong>,
+                hãy nhớ tổng hai nghiệm bằng <strong class="text-[var(--primary-strong)]">−b/a</strong>
+                và tích hai nghiệm bằng <strong class="text-[var(--primary-strong)]">c/a</strong>.
+              </p>
+            </section>
+          </aside>
+        </div>
+
+        <footer class="mt-8 border-t border-[var(--line)] pt-4 text-center text-xs text-[var(--muted)]">
+          KumoQuiz · Không gian luyện tập tập trung
+        </footer>
+      </div>
+    </main>
+
+    <script>
+      const themeNames = {
+        zen: "Zen Paper / Editorial",
+        bento: "Bento Grid / Clean SaaS",
+        focus: "Minimalist Focus",
+      };
+
+      const themeButtons = document.querySelectorAll("[data-theme-choice]");
+      const themeStatus = document.getElementById("theme-status");
+
+      themeButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          const theme = button.dataset.themeChoice;
+          document.documentElement.dataset.theme = theme;
+          themeButtons.forEach((item) => {
+            item.setAttribute("aria-pressed", String(item === button));
+          });
+          themeStatus.textContent = `Đang xem: ${themeNames[theme]}`;
+        });
+      });
+
+      const answerButtons = document.querySelectorAll("[data-answer]");
+      const feedbackTitle = document.getElementById("feedback-title");
+      const feedbackBody = document.getElementById("feedback-body");
+      const answerExplanation =
+        "Theo định lý Viète, tổng hai nghiệm là S = −b/a = 5. Thật vậy, phương trình phân tích thành (x − 2)(x − 3) = 0, nên hai nghiệm là 2 và 3.";
+
+      answerButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          const isCorrect = button.dataset.answer === "B";
+          answerButtons.forEach((item) => {
+            item.setAttribute("aria-pressed", String(item === button));
+            const check = item.querySelector("svg");
+            if (check) check.remove();
+          });
+
+          if (isCorrect) {
+            const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            check.setAttribute("viewBox", "0 0 20 20");
+            check.setAttribute("width", "19");
+            check.setAttribute("height", "19");
+            check.setAttribute("fill", "none");
+            check.setAttribute("stroke", "currentColor");
+            check.setAttribute("stroke-width", "2");
+            check.classList.add("ml-auto", "text-[var(--success)]");
+            check.setAttribute("aria-label", "Đáp án đúng");
+            check.innerHTML = '<path d="m4 10 4 4 8-8"></path>';
+            button.append(check);
+            feedbackTitle.textContent = "Chính xác! Đáp án B";
+            feedbackBody.textContent = answerExplanation;
+          } else {
+            feedbackTitle.textContent = `Chưa chính xác — đáp án đúng là B`;
+            feedbackBody.textContent = answerExplanation;
+          }
+        });
+      });
+    </script>
+  </body>
+</html>

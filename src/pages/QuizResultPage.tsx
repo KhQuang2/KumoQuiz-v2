@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -7,15 +7,18 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
+import { ImageLightbox } from '../components/ImageLightbox'
 import type { MediaAsset, Question, Quiz, QuizAttempt } from '../types/quiz'
 import { useMediaUrls } from '../hooks/useMediaUrls'
 import { calculateScore } from '../utils/quizSession'
+import { sanitizeQuizHtml } from '../utils/sanitizeHtml'
 
 interface QuizResultPageProps {
   quiz: Quiz
   mediaAssets: MediaAsset[]
   attempt: QuizAttempt
   sessionQuestions: Question[]
+  themeControl?: ReactNode
   onRetryWrong: (wrongQuestionIds: string[]) => void
   onRetryAll: () => void
   onBackToHome: () => void
@@ -37,18 +40,27 @@ function formatDuration(milliseconds: number): string {
 const MediaImage = memo(function MediaImage({
   src,
   alt,
+  onZoom,
 }: {
   src: string | undefined
   alt: string
+  onZoom: (src: string) => void
 }) {
   if (!src) return null
 
   return (
-    <img
-      src={src}
-      alt={alt}
-      className="max-h-80 max-w-full rounded-xl border border-line bg-surface object-contain"
-    />
+    <button
+      type="button"
+      onClick={() => onZoom(src)}
+      title="Bấm để phóng to ảnh"
+      className="group block overflow-hidden rounded-xl border border-line bg-surface transition hover:border-accent"
+    >
+      <img
+        src={src}
+        alt={alt}
+        className="max-h-80 max-w-full object-contain transition group-hover:opacity-95"
+      />
+    </button>
   )
 })
 
@@ -56,10 +68,12 @@ const QuestionImages = memo(function QuestionImages({
   imageIds,
   mediaById,
   mediaUrls,
+  onZoom,
 }: {
   imageIds: string[]
   mediaById: Map<string, MediaAsset>
   mediaUrls: Record<string, string>
+  onZoom: (src: string) => void
 }) {
   const imageAssetIds = useMemo(
     () =>
@@ -73,20 +87,23 @@ const QuestionImages = memo(function QuestionImages({
 
   return (
     <div className="mt-4 flex flex-wrap gap-3">
-      {imageAssetIds.map((id) => {
+      {imageAssetIds.map((id, idx) => {
         const asset = mediaById.get(id)
         if (!asset) {
           return (
             <p key={id} className="text-sm text-muted">
-              Không tìm thấy ảnh: {id}
+              Không tìm thấy hình minh họa.
             </p>
           )
         }
 
         return (
           <figure key={id} className="max-w-full">
-            <MediaImage src={mediaUrls[id]} alt={`Hình minh họa ${id}`} />
-            <figcaption className="mt-1 text-xs text-muted">{id}</figcaption>
+            <MediaImage
+              src={mediaUrls[id]}
+              alt={`Hình minh họa ${idx + 1}`}
+              onZoom={onZoom}
+            />
           </figure>
         )
       })}
@@ -99,11 +116,13 @@ export function QuizResultPage({
   mediaAssets,
   attempt,
   sessionQuestions,
+  themeControl,
   onRetryWrong,
   onRetryAll,
   onBackToHome,
 }: QuizResultPageProps) {
   const [filter, setFilter] = useState<ResultFilter>('all')
+  const [zoomedImageSrc, setZoomedImageSrc] = useState<string | null>(null)
   const score = useMemo(
     () => calculateScore(sessionQuestions, attempt.answers),
     [attempt.answers, sessionQuestions],
@@ -177,14 +196,17 @@ export function QuizResultPage({
               {quiz.title}
             </h1>
           </div>
-          <button
-            type="button"
-            onClick={onBackToHome}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
-          >
-            <ArrowLeft size={16} aria-hidden="true" />
-            Về thư viện đề
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {themeControl}
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              Về thư viện đề
+            </button>
+          </div>
         </header>
 
         <section
@@ -368,13 +390,14 @@ export function QuizResultPage({
                     <div
                       className="quiz-content text-base leading-8"
                       dangerouslySetInnerHTML={{
-                        __html: question.displayHtml,
+                        __html: sanitizeQuizHtml(question.displayHtml),
                       }}
                     />
                     <QuestionImages
                       imageIds={question.imageIds}
                       mediaById={mediaById}
                       mediaUrls={mediaUrls}
+                      onZoom={setZoomedImageSrc}
                     />
 
                     <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -399,7 +422,7 @@ export function QuizResultPage({
                               <div
                                 className="quiz-content min-w-0 flex-1 leading-7"
                                 dangerouslySetInnerHTML={{
-                                  __html: option.displayHtml,
+                                  __html: sanitizeQuizHtml(option.displayHtml),
                                 }}
                               />
                               <div className="flex shrink-0 items-center gap-1">
@@ -437,6 +460,7 @@ export function QuizResultPage({
                               imageIds={option.imageIds}
                               mediaById={mediaById}
                               mediaUrls={mediaUrls}
+                              onZoom={setZoomedImageSrc}
                             />
                           </div>
                         )
@@ -454,6 +478,10 @@ export function QuizResultPage({
           )}
         </section>
       </div>
+      <ImageLightbox
+        src={zoomedImageSrc}
+        onClose={() => setZoomedImageSrc(null)}
+      />
     </main>
   )
 }

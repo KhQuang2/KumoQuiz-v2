@@ -296,7 +296,7 @@ function paragraphToParsedLine(
   const optionLabelLength =
     /^[ \t]*[A-Fa-f][.)][ \t]*/.exec(text)?.[0].length ?? 0
   let textOffset = 0
-  let isHighlighted = false
+  const highlightedRanges: Array<{ start: number; end: number }> = []
 
   for (const segment of textSegments) {
     const segmentEnd = textOffset + segment.text.length
@@ -306,17 +306,18 @@ function paragraphToParsedLine(
       visibleStart < segmentEnd &&
       text.slice(visibleStart, segmentEnd).trim().length > 0
     ) {
-      isHighlighted = true
-      break
+      highlightedRanges.push({ start: visibleStart, end: segmentEnd })
     }
     textOffset = segmentEnd
   }
+
+  const isHighlighted = highlightedRanges.length > 0
 
   return {
     text,
     html: htmlParts.join(''),
     imageIds: Array.from(imageIds),
-    ...(isHighlighted ? { isHighlighted: true } : {}),
+    ...(isHighlighted ? { isHighlighted: true, highlightedRanges } : {}),
   }
 }
 

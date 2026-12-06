@@ -22,6 +22,7 @@ import type { ClipboardEvent } from 'react'
 import type { MediaAsset, Option, Question } from '../types/quiz'
 import { useMediaUrls } from '../hooks/useMediaUrls'
 import { createNewOption } from '../utils/quizEditorHelpers'
+import { sanitizeQuizHtml } from '../utils/sanitizeHtml'
 
 interface QuestionEditorCardProps {
   question: Question
@@ -195,6 +196,7 @@ function QuestionEditorCardComponent({
   onMergeUp,
 }: QuestionEditorCardProps) {
   const [showOriginal, setShowOriginal] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
   const [mediaBusy, setMediaBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [inputKey, setInputKey] = useState(0)
@@ -547,20 +549,39 @@ function QuestionEditorCardComponent({
           >
             Nội dung câu hỏi
           </label>
-          {question.displayHtml !== question.rawText && (
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowOriginal((visible) => !visible)}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent/10"
+              onClick={() => setShowPreview((visible) => !visible)}
+              aria-pressed={showPreview}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition ${
+                showPreview
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-muted hover:bg-app-bg hover:text-ink'
+              }`}
             >
-              {showOriginal ? (
+              {showPreview ? (
                 <EyeOff size={14} aria-hidden="true" />
               ) : (
                 <Eye size={14} aria-hidden="true" />
               )}
-              Xem / Khôi phục bản gốc
+              {showPreview ? 'Ẩn xem trước' : 'Xem trước công thức'}
             </button>
-          )}
+            {question.displayHtml !== question.rawText && (
+              <button
+                type="button"
+                onClick={() => setShowOriginal((visible) => !visible)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent/10"
+              >
+                {showOriginal ? (
+                  <EyeOff size={14} aria-hidden="true" />
+                ) : (
+                  <Eye size={14} aria-hidden="true" />
+                )}
+                Xem / Khôi phục bản gốc
+              </button>
+            )}
+          </div>
         </div>
         <textarea
           ref={questionContent}
@@ -577,6 +598,19 @@ function QuestionEditorCardComponent({
           spellCheck={false}
           className="min-h-24 w-full resize-y rounded-2xl border border-line bg-app-bg px-4 py-3 text-sm leading-6 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
         />
+        {showPreview && (
+          <div className="mt-3 rounded-2xl border border-line bg-app-bg/70 p-4">
+            <p className="mb-2 text-xs font-semibold text-muted">
+              Xem trước hiển thị (HTML / MathML)
+            </p>
+            <div
+              className="quiz-content text-sm leading-7 text-ink"
+              dangerouslySetInnerHTML={{
+                __html: sanitizeQuizHtml(draft.displayHtml),
+              }}
+            />
+          </div>
+        )}
         {showOriginal && (
           <div className="mt-3 rounded-2xl border border-accent/30 bg-accent/5 p-4">
             <div className="mb-2 flex items-center justify-between gap-3">

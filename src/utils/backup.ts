@@ -155,7 +155,9 @@ function validateMediaReferences(quiz: Quiz, mediaIds: Set<string>): void {
   }
 }
 
-export async function exportQuizToZip(quizId: string): Promise<void> {
+export async function createQuizZipBlob(
+  quizId: string,
+): Promise<{ blob: Blob; fileName: string }> {
   const result = await getQuizById(quizId)
   if (!result) throw new Error(`Không tìm thấy bộ đề có mã "${quizId}".`)
 
@@ -183,6 +185,11 @@ export async function exportQuizToZip(quizId: string): Promise<void> {
   zip.file('media-manifest.json', JSON.stringify(manifest, null, 2))
 
   const blob = await zip.generateAsync({ type: 'blob' })
+  return { blob, fileName: quizFileName(quiz.title) }
+}
+
+export async function exportQuizToZip(quizId: string): Promise<void> {
+  const { blob, fileName } = await createQuizZipBlob(quizId)
   if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') {
     throw new Error('Trình duyệt hiện tại không hỗ trợ tải file ZIP.')
   }
@@ -190,7 +197,7 @@ export async function exportQuizToZip(quizId: string): Promise<void> {
   const objectUrl = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = objectUrl
-  anchor.download = quizFileName(quiz.title)
+  anchor.download = fileName
   anchor.style.display = 'none'
 
   try {

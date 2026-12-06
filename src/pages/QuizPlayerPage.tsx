@@ -1,14 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
   Flag,
-  Image as ImageIcon,
+  HelpCircle,
   LoaderCircle,
   Search,
   Send,
   X,
 } from 'lucide-react'
+import { ImageLightbox } from '../components/ImageLightbox'
 import { saveAttempt } from '../db/quizRepo'
 import type {
   MediaAsset,
@@ -17,6 +18,8 @@ import type {
   QuizAttempt,
 } from '../types/quiz'
 import { useMediaUrls } from '../hooks/useMediaUrls'
+import { clearDraftSession, saveDraftSession } from '../utils/draftSession'
+import { sanitizeQuizHtml } from '../utils/sanitizeHtml'
 import {
   calculateScore,
   prepareSessionQuestions,
@@ -27,6 +30,13 @@ interface QuizPlayerPageProps {
   quiz: Quiz
   mediaAssets: MediaAsset[]
   config: QuizSessionConfig
+  initialDraft?: {
+    answers: Record<string, string>
+    flaggedQuestionIds: string[]
+    elapsedSeconds: number
+    startedAt: number
+  }
+  themeControl?: ReactNode
   onFinish: (attempt: QuizAttempt, sessionQuestions: Question[]) => void
   onExit: () => void
 }
@@ -47,18 +57,27 @@ function formatDuration(totalSeconds: number): string {
 const MediaImage = memo(function MediaImage({
   src,
   alt,
+  onZoom,
 }: {
   src: string | undefined
   alt: string
+  onZoom: (src: string) => void
 }) {
   if (!src) return null
 
   return (
-    <img
-      src={src}
-      alt={alt}
-      className="max-h-80 max-w-full rounded-xl border border-line bg-surface object-contain"
-    />
+    <button
+      type="button"
+      onClick={() => onZoom(src)}
+      title="Bấm để phóng to ảnh"
+      className="group block overflow-hidden rounded-xl border border-line bg-surface transition hover:border-accent"
+    >
+      <img
+        src={src}
+        alt={alt}
+        className="max-h-80 max-w-full object-contain transition group-hover:opacity-95"
+      />
+    </button>
   )
 })
 
@@ -66,10 +85,12 @@ const QuestionImages = memo(function QuestionImages({
   imageIds,
   mediaById,
   mediaUrls,
+  onZoom,
 }: {
   imageIds: string[]
   mediaById: Map<string, MediaAsset>
   mediaUrls: Record<string, string>
+  onZoom: (src: string) => void
 }) {
   const imageAssetIds = useMemo(
     () =>
@@ -83,23 +104,23 @@ const QuestionImages = memo(function QuestionImages({
 
   return (
     <div className="mt-4 flex flex-wrap gap-3">
-      {imageAssetIds.map((id) => {
+      {imageAssetIds.map((id, idx) => {
         const asset = mediaById.get(id)
         if (!asset) {
           return (
             <p key={id} className="text-sm text-muted">
-              Không tìm thấy ảnh: {id}
+              Không tìm thấy hình minh họa.
             </p>
           )
         }
 
         return (
           <figure key={id} className="max-w-full">
-            <MediaImage src={mediaUrls[id]} alt={`Hình minh họa ${id}`} />
-            <figcaption className="mt-1 flex items-center gap-1 text-xs text-muted">
-              <ImageIcon size={12} aria-hidden="true" />
-              {id}
-            </figcaption>
+            <MediaImage
+              src={mediaUrls[id]}
+              alt={`Hình minh họa ${idx + 1}`}
+              onZoom={onZoom}
+            />
           </figure>
         )
       })}
@@ -111,6 +132,8 @@ export function QuizPlayerPage({
   quiz,
   mediaAssets,
   config,
+  initialDraft,
+  themeControl,
   onFinish,
   onExit,
 }: QuizPlayerPageProps) {
@@ -119,13 +142,21 @@ export function QuizPlayerPage({
   )
   const [currentIndex, setCurrentIndex] = useState(0)
   const [searchText, setSearchText] = useState('')
-  const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [flaggedQuestionIds, setFlaggedQuestionIds] = useState<string[]>([])
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [answers, setAnswers] = useState<Record<string, string>>(
+    () => initialDraft?.answers ?? {},
+  )
+  const [flaggedQuestionIds, setFlaggedQuestionIds] = useState<string[]>(
+    () => initialDraft?.flaggedQuestionIds ?? [],
+  )
+  const [elapsedSeconds, setElapsedSeconds] = useState(
+    () => initialDraft?.elapsedSeconds ?? 0,
+  )
   const [saving, setSaving] = useState(false)
   const [finished, setFinished] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const startedAt = useRef<number | null>(null)
+  const [zoomedImageSrc, setZoomedImageSrc] = useState<string | null>(null)
+  const [showShortcuts, setShowShortcuts] = useState(false)
+  const startedAt = useRef<number | null>(initialDraft?.startedAt ?? null)
   const finishLock = useRef(false)
   const timeoutSubmitted = useRef(false)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -201,12 +232,38 @@ export function QuizPlayerPage({
   }, [searchText, sessionQuestions])
 
   useEffect(() => {
-    startedAt.current = Date.now()
+    if (startedAt.current === null) {
+      startedAt.current = Date.now()
+    }
     const timer = window.setInterval(() => {
       setElapsedSeconds((seconds) => seconds + 1)
     }, 1000)
     return () => window.clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    if (finished || sessionQuestions.length === 0) return
+    saveDraftSession({
+      quizId: quiz.id,
+      quizTitle: quiz.title,
+      config,
+      sessionQuestionIds: sessionQuestions.map((question) => question.id),
+      answers,
+      flaggedQuestionIds,
+      elapsedSeconds,
+      startedAt: startedAt.current ?? Date.now(),
+      updatedAt: Date.now(),
+    })
+  }, [
+    answers,
+    config,
+    elapsedSeconds,
+    finished,
+    flaggedQuestionIds,
+    quiz.id,
+    quiz.title,
+    sessionQuestions,
+  ])
 
   useEffect(() => {
     const handleSearchShortcut = (event: KeyboardEvent) => {
@@ -260,6 +317,7 @@ export function QuizPlayerPage({
         return
       }
 
+      clearDraftSession()
       setFinished(true)
       setSaving(false)
       onFinish(attempt, sessionQuestions)
@@ -288,6 +346,19 @@ export function QuizPlayerPage({
     }
   }, [elapsedSeconds, finishSession, finished, timeLimitSeconds])
 
+  const [autoAdvance, setAutoAdvance] = useState(false)
+  const [autoAdvanceSeconds, setAutoAdvanceSeconds] = useState(1)
+  const autoAdvanceRef = useRef<number | null>(null)
+
+  const clearAutoAdvanceTimer = useCallback(() => {
+    if (autoAdvanceRef.current !== null) {
+      window.clearTimeout(autoAdvanceRef.current)
+      autoAdvanceRef.current = null
+    }
+  }, [])
+
+  useEffect(() => () => clearAutoAdvanceTimer(), [clearAutoAdvanceTimer])
+
   const chooseOption = useCallback(
     (optionId: string) => {
       if (!currentQuestion || finished || saving) return
@@ -300,8 +371,35 @@ export function QuizPlayerPage({
         }
         return { ...currentAnswers, [currentQuestion.id]: optionId }
       })
+
+      if (
+        autoAdvance &&
+        currentIndex < sessionQuestions.length - 1
+      ) {
+        clearAutoAdvanceTimer()
+        const delayMs = Math.max(
+          500,
+          Math.round((Number(autoAdvanceSeconds) || 1) * 1000),
+        )
+        autoAdvanceRef.current = window.setTimeout(() => {
+          autoAdvanceRef.current = null
+          setCurrentIndex((prev) =>
+            prev < sessionQuestions.length - 1 ? prev + 1 : prev,
+          )
+        }, delayMs)
+      }
     },
-    [config.mode, currentQuestion, finished, saving],
+    [
+      autoAdvance,
+      autoAdvanceSeconds,
+      clearAutoAdvanceTimer,
+      config.mode,
+      currentIndex,
+      currentQuestion,
+      finished,
+      saving,
+      sessionQuestions.length,
+    ],
   )
 
   const toggleFlag = useCallback(() => {
@@ -315,11 +413,12 @@ export function QuizPlayerPage({
 
   const moveToQuestion = useCallback(
     (index: number) => {
+      clearAutoAdvanceTimer()
       if (index >= 0 && index < sessionQuestions.length) {
         setCurrentIndex(index)
       }
     },
-    [sessionQuestions.length],
+    [clearAutoAdvanceTimer, sessionQuestions.length],
   )
 
   useEffect(() => {
@@ -349,9 +448,9 @@ export function QuizPlayerPage({
         event.preventDefault()
         toggleFlag()
       } else if (currentQuestion) {
-        const optionIndex = /^[1-4]$/.test(key)
+        const optionIndex = /^[1-6]$/.test(key)
           ? Number(key) - 1
-          : /^[a-d]$/.test(key)
+          : /^[a-f]$/.test(key)
             ? key.charCodeAt(0) - 97
             : -1
         const option = currentQuestion.options[optionIndex]
@@ -437,15 +536,96 @@ export function QuizPlayerPage({
               {quiz.title}
             </h1>
           </div>
-          <button
-            type="button"
-            onClick={onExit}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
-          >
-            <X size={16} aria-hidden="true" />
-            Thoát
-          </button>
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
+            <div
+              title={`Tick vào để tự động qua câu mới sau ${autoAdvanceSeconds} giây`}
+              className="flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+            >
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoAdvance}
+                title={`Tick vào để tự động qua câu mới sau ${autoAdvanceSeconds} giây`}
+                onClick={() => {
+                  setAutoAdvance((prev) => {
+                    if (prev) clearAutoAdvanceTimer()
+                    return !prev
+                  })
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                  autoAdvance ? 'bg-accent' : 'bg-line'
+                }`}
+              >
+                <span
+                  className={`inline-block size-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                    autoAdvance ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+              <span className="font-medium text-ink whitespace-nowrap">
+                Qua câu sau
+              </span>
+              {autoAdvance && (
+                <label className="flex items-center gap-1 text-muted">
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={30}
+                    step={0.5}
+                    value={autoAdvanceSeconds}
+                    onChange={(event) => {
+                      const val = Number(event.target.value)
+                      setAutoAdvanceSeconds(Number.isFinite(val) ? val : 1)
+                    }}
+                    aria-label="Số giây tự động chuyển câu"
+                    className="w-14 rounded-md border border-line bg-app-bg px-1.5 py-0.5 text-center text-sm font-semibold text-ink outline-none focus:border-accent"
+                  />
+                  <span>s</span>
+                </label>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShortcuts((shown) => !shown)}
+              aria-expanded={showShortcuts}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium text-muted transition hover:border-accent hover:text-accent"
+            >
+              <HelpCircle size={16} aria-hidden="true" />
+              <span className="hidden sm:inline">Phím tắt</span>
+            </button>
+            {themeControl}
+            <button
+              type="button"
+              onClick={onExit}
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
+            >
+              <X size={16} aria-hidden="true" />
+              Thoát
+            </button>
+          </div>
         </header>
+
+        {showShortcuts && (
+          <div className="mb-5 rounded-2xl border border-line bg-surface p-4 text-xs text-muted shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-ink">Phím tắt làm bài nhanh</p>
+              <button
+                type="button"
+                onClick={() => setShowShortcuts(false)}
+                className="rounded-lg p-1 hover:bg-app-bg hover:text-ink"
+                aria-label="Đóng hướng dẫn phím tắt"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
+              <span><strong className="text-ink">A–F</strong> hoặc <strong className="text-ink">1–6</strong>: Chọn đáp án</span>
+              <span><strong className="text-ink">← / →</strong>: Câu trước / tiếp</span>
+              <span><strong className="text-ink">F</strong>: Đánh dấu cờ</span>
+              <span><strong className="text-ink">Ctrl + K</strong>: Tìm câu hỏi</span>
+            </div>
+          </div>
+        )}
 
         {error && (
           <p
@@ -494,13 +674,14 @@ export function QuizPlayerPage({
                     <div
                       className="quiz-content text-base leading-8 sm:text-lg"
                       dangerouslySetInnerHTML={{
-                        __html: currentQuestion.displayHtml,
+                        __html: sanitizeQuizHtml(currentQuestion.displayHtml),
                       }}
                     />
                     <QuestionImages
                       imageIds={currentQuestion.imageIds}
                       mediaById={mediaById}
                       mediaUrls={mediaUrls}
+                      onZoom={setZoomedImageSrc}
                     />
 
                     <div className="mt-7 space-y-3">
@@ -533,7 +714,7 @@ export function QuizPlayerPage({
                               <span
                                 className="quiz-content min-w-0 flex-1 leading-7"
                                 dangerouslySetInnerHTML={{
-                                  __html: option.displayHtml,
+                                  __html: sanitizeQuizHtml(option.displayHtml),
                                 }}
                               />
                             </button>
@@ -541,6 +722,7 @@ export function QuizPlayerPage({
                               imageIds={option.imageIds}
                               mediaById={mediaById}
                               mediaUrls={mediaUrls}
+                              onZoom={setZoomedImageSrc}
                             />
                           </div>
                         )
@@ -766,6 +948,10 @@ export function QuizPlayerPage({
           </aside>
         </div>
       </div>
+      <ImageLightbox
+        src={zoomedImageSrc}
+        onClose={() => setZoomedImageSrc(null)}
+      />
     </main>
   )
 }

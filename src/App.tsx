@@ -2,22 +2,31 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Check,
+  ClipboardPaste,
   Clock3,
   Database,
   Download,
   Eye,
   FileUp,
-  Image as ImageIcon,
+  History,
+  LayoutGrid,
   LoaderCircle,
-  Moon,
+  MoreVertical,
+  Pencil,
   Play,
   Plus,
+  Share2,
   Shuffle,
-  Sun,
   Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react'
 import JSZip from 'jszip'
+import { FloatingToast } from './components/FloatingToast'
+import { GlobalDragOverlay } from './components/GlobalDragOverlay'
+import { ImageLightbox } from './components/ImageLightbox'
+import { ThemeToggleButton, type Theme } from './components/ThemeToggleButton'
+import { formatDisplayTitle } from './utils/formatTitle'
 import { MOCK_QUIZ } from './data/mockQuiz'
 import { QuizPlayerPage } from './pages/QuizPlayerPage'
 import { QuizResultPage } from './pages/QuizResultPage'
@@ -27,10 +36,17 @@ import {
   getQuizById,
   saveQuizWithMedia,
 } from './db/quizRepo'
-import { requestPersistentStorage } from './db/kumoDb'
+import { db, requestPersistentStorage } from './db/kumoDb'
 import type { MediaAsset, Question, Quiz, QuizAttempt } from './types/quiz'
 import { useMediaUrls } from './hooks/useMediaUrls'
 import { exportQuizToZip, importQuizFromZip } from './utils/backup'
+import { downloadQuizByShareCode } from './utils/githubPublish'
+import {
+  clearDraftSession,
+  loadDraftSession,
+  type DraftSession,
+} from './utils/draftSession'
+import { parseLinesToQuestions } from './parsers/stateMachineParser'
 import {
   prepareSessionQuestions,
   type QuizSessionConfig,
@@ -44,11 +60,12 @@ const FileDropzone = lazy(async () => {
   return { default: module.FileDropzone }
 })
 const QuizReviewPage = lazy(() => import('./pages/QuizReviewPage'))
+const QuizHistoryPage = lazy(() => import('./pages/QuizHistoryPage'))
+const QuizCatalogPage = lazy(() => import('./pages/QuizCatalogPage'))
 
-type Theme = 'light' | 'dark'
 type PersistStatus = 'checking' | 'granted' | 'not-granted' | 'error'
 type QuizDetails = Awaited<ReturnType<typeof getQuizById>>
-type Screen = 'home' | 'review' | 'playing' | 'result'
+type Screen = 'home' | 'review' | 'playing' | 'result' | 'history' | 'catalog'
 
 interface RunningSession {
   sourceQuiz: Quiz
@@ -56,6 +73,12 @@ interface RunningSession {
   mediaAssets: MediaAsset[]
   playerConfig: QuizSessionConfig
   sourceConfig: QuizSessionConfig
+  initialDraft?: {
+    answers: Record<string, string>
+    flaggedQuestionIds: string[]
+    elapsedSeconds: number
+    startedAt: number
+  }
 }
 
 interface CompletedSession {
@@ -378,29 +401,6 @@ function createBlankQuiz(): Quiz {
   }
 }
 
-function ThemeToggleButton({
-  theme,
-  onToggle,
-}: {
-  theme: Theme
-  onToggle: () => void
-}) {
-  const nextTheme = theme === 'light' ? 'dark' : 'light'
-  const Icon = theme === 'light' ? Moon : Sun
-
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      aria-label={`Chuyển sang chế độ ${nextTheme === 'dark' ? 'tối' : 'sáng'}`}
-    >
-      <Icon size={16} aria-hidden="true" />
-      {nextTheme === 'dark' ? 'Dark' : 'Light'}
-    </button>
-  )
-}
-
 function QuizDetailPanel({
   details,
   onClose,
@@ -409,6 +409,7 @@ function QuizDetailPanel({
   onClose: () => void
 }) {
   const imageUrls = useMediaUrls(details.media)
+  const [zoomedSrc, setZoomedSrc] = useState<string | null>(null)
   const mediaById = useMemo(
     () => new Map(details.media.map((asset) => [asset.id, asset])),
     [details.media],
@@ -487,15 +488,18 @@ function QuizDetailPanel({
                           key={id}
                           className="rounded-xl border border-line bg-app-bg p-2"
                         >
-                          <img
-                            src={src}
-                            alt={`Hình minh họa ${id}`}
-                            className="max-h-48 max-w-full rounded-lg object-contain"
-                          />
-                          <figcaption className="mt-1 flex items-center gap-1 text-xs text-muted">
-                            <ImageIcon size={12} aria-hidden="true" />
-                            {id}
-                          </figcaption>
+                          <button
+                            type="button"
+                            onClick={() => setZoomedSrc(src)}
+                            title="Bấm để phóng to ảnh"
+                            className="block"
+                          >
+                            <img
+                              src={src}
+                              alt="Hình minh họa"
+                              className="max-h-48 max-w-full rounded-lg object-contain"
+                            />
+                          </button>
                         </figure>
                       )
                     })}
@@ -522,6 +526,7 @@ function QuizDetailPanel({
           })}
         </div>
       </section>
+      <ImageLightbox src={zoomedSrc} onClose={() => setZoomedSrc(null)} />
     </div>
   )
 }
@@ -534,6 +539,10 @@ function App() {
       window.localStorage.getItem('kumoquiz-theme') !== 'dark',
   )
   const [quizzes, setQuizzes] = useState<Quiz[]>([])
+  const [attemptStats, setAttemptStats] = useState<{
+    count: number
+    averageScore: number | null
+  }>({ count: 0, averageScore: null })
   const [details, setDetails] = useState<QuizDetails>()
   const [loading, setLoading] = useState(true)
   const [busyAction, setBusyAction] = useState<string | null>(() =>
@@ -542,6 +551,67 @@ function App() {
   const [persistStatus, setPersistStatus] = useState<PersistStatus>('checking')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [openMenuQuizId, setOpenMenuQuizId] = useState<string | null>(null)
+  const [editingTitleQuizId, setEditingTitleQuizId] = useState<string | null>(
+    null,
+  )
+  const [editingTitleValue, setEditingTitleValue] = useState('')
+  const [filterNeedsReviewOnly, setFilterNeedsReviewOnly] = useState(false)
+  const [shareCodeInput, setShareCodeInput] = useState('')
+
+  async function handleImportByCode(codeToLoad?: string): Promise<void> {
+    const targetCode = (codeToLoad ?? shareCodeInput).trim()
+    if (!targetCode || isBusy) return
+    setBusyAction('code')
+    setError(null)
+    try {
+      const imported = await downloadQuizByShareCode(targetCode)
+      setShareCodeInput('')
+      await handleQuizImported(imported.id)
+      setNotice(`Đã tải bộ đề “${imported.title}” bằng mã ${targetCode.toUpperCase()}.`)
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  useEffect(() => {
+    const codeParam = new URLSearchParams(window.location.search).get('code')
+    if (!codeParam) return
+    const cleanUrl = new URL(window.location.href)
+    cleanUrl.searchParams.delete('code')
+    window.history.replaceState({}, '', cleanUrl.toString())
+    void handleImportByCode(codeParam)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!openMenuQuizId) return
+    function handleWindowClick(): void {
+      setOpenMenuQuizId(null)
+    }
+    window.addEventListener('click', handleWindowClick)
+    return () => window.removeEventListener('click', handleWindowClick)
+  }, [openMenuQuizId])
+
+  async function handleRenameQuiz(quizId: string): Promise<void> {
+    const trimmed = editingTitleValue.trim()
+    setEditingTitleQuizId(null)
+    if (!trimmed) return
+
+    const target = quizzes.find((q) => q.id === quizId)
+    if (!target || target.title === trimmed) return
+
+    const updatedAt = Date.now()
+    await db.quizzes.update(quizId, { title: trimmed, updatedAt })
+    setQuizzes((prev) =>
+      prev.map((q) =>
+        q.id === quizId ? { ...q, title: trimmed, updatedAt } : q,
+      ),
+    )
+    setNotice(`Đã đổi tên bộ đề thành “${trimmed}”.`)
+  }
   const [startupNotice, setStartupNotice] = useState<string | null>(null)
   const [isSharedImport] = useState(() =>
     new URLSearchParams(window.location.search).has('import'),
@@ -553,10 +623,17 @@ function App() {
   const [configQuiz, setConfigQuiz] = useState<Quiz | null>(null)
   const [sessionMode, setSessionMode] =
     useState<QuizSessionConfig['mode']>('practice')
-  const [sessionSection, setSessionSection] = useState('')
+  const [selectedSections, setSelectedSections] = useState<string[]>([])
   const [sessionTimeLimit, setSessionTimeLimit] = useState('45')
+  const [sessionQuestionLimit, setSessionQuestionLimit] = useState('')
   const [shuffleQuestions, setShuffleQuestions] = useState(false)
   const [shuffleOptions, setShuffleOptions] = useState(false)
+  const [draftSession, setDraftSession] = useState<DraftSession | null>(() =>
+    loadDraftSession(),
+  )
+  const [showPasteModal, setShowPasteModal] = useState(false)
+  const [pasteTitle, setPasteTitle] = useState('')
+  const [pasteContent, setPasteContent] = useState('')
   const [runningSession, setRunningSession] = useState<RunningSession | null>(
     null,
   )
@@ -637,6 +714,25 @@ function App() {
       .then(async (result) => {
         if (!active) return
         setQuizzes(result.quizzes)
+        void db.attempts.toArray().then((allAttempts) => {
+          if (!active) return
+          const scoredAttempts = allAttempts.filter(
+            (attempt): attempt is QuizAttempt & { score: number } =>
+              typeof attempt.score === 'number' && Number.isFinite(attempt.score),
+          )
+          setAttemptStats({
+            count: allAttempts.length,
+            averageScore:
+              scoredAttempts.length > 0
+                ? Number(
+                    (
+                      scoredAttempts.reduce((sum, item) => sum + item.score, 0) /
+                      scoredAttempts.length
+                    ).toFixed(2),
+                  )
+                : null,
+          })
+        })
         if (result.importedQuizId) {
           setDetails(undefined)
           setReviewQuizId(null)
@@ -692,7 +788,27 @@ function App() {
   )
 
   async function refreshQuizzes(): Promise<void> {
-    setQuizzes(await getAllQuizzes())
+    const [allQuizzes, allAttempts] = await Promise.all([
+      getAllQuizzes(),
+      db.attempts.toArray(),
+    ])
+    setQuizzes(allQuizzes)
+    const scoredAttempts = allAttempts.filter(
+      (attempt): attempt is QuizAttempt & { score: number } =>
+        typeof attempt.score === 'number' && Number.isFinite(attempt.score),
+    )
+    setAttemptStats({
+      count: allAttempts.length,
+      averageScore:
+        scoredAttempts.length > 0
+          ? Number(
+              (
+                scoredAttempts.reduce((sum, item) => sum + item.score, 0) /
+                scoredAttempts.length
+              ).toFixed(2),
+            )
+          : null,
+    })
   }
 
   async function handleQuizImported(quizId: string): Promise<void> {
@@ -761,11 +877,117 @@ function App() {
     setError(null)
     setNotice(null)
     setSessionMode('practice')
-    setSessionSection('')
+    setSelectedSections([])
     setSessionTimeLimit('45')
+    setSessionQuestionLimit('')
     setShuffleQuestions(false)
     setShuffleOptions(false)
     setConfigQuiz(quiz)
+  }
+
+  async function handleResumeDraft(): Promise<void> {
+    if (!draftSession) return
+    const draft = draftSession
+    await runAction('resume-draft', async () => {
+      const result = await getQuizById(draft.quizId)
+      if (!result) {
+        clearDraftSession()
+        setDraftSession(null)
+        throw new Error('Bộ đề của bài làm đang dở không còn tồn tại.')
+      }
+      const questionMap = new Map(
+        result.quiz.questions.map((question) => [question.id, question]),
+      )
+      const orderedQuestions = draft.sessionQuestionIds
+        .map((id) => questionMap.get(id))
+        .filter((question): question is Question => question !== undefined)
+      if (orderedQuestions.length === 0) {
+        clearDraftSession()
+        setDraftSession(null)
+        throw new Error('Không thể khôi phục danh sách câu hỏi của bài làm trước.')
+      }
+
+      setRunningSession({
+        sourceQuiz: result.quiz,
+        playerQuiz: { ...result.quiz, questions: orderedQuestions },
+        mediaAssets: result.media,
+        playerConfig: {
+          ...draft.config,
+          shuffleQuestions: false,
+          shuffleOptions: false,
+          filterSection: undefined,
+          onlyQuestionIds: undefined,
+          questionLimit: undefined,
+        },
+        sourceConfig: draft.config,
+        initialDraft: {
+          answers: draft.answers,
+          flaggedQuestionIds: draft.flaggedQuestionIds,
+          elapsedSeconds: draft.elapsedSeconds,
+          startedAt: draft.startedAt,
+        },
+      })
+      setCompletedSession(null)
+      setScreen('playing')
+    })
+  }
+
+  async function handleCreateFromPaste(): Promise<void> {
+    const raw = pasteContent.trim()
+    if (!raw) {
+      setError('Vui lòng dán nội dung văn bản câu hỏi.')
+      return
+    }
+    await runAction('create-paste', async () => {
+      const lines = raw.split(/\r?\n/).map((text) => ({
+        text,
+        html: text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;'),
+        imageIds: [],
+      }))
+      const { questions, unparsedBlocks } = parseLinesToQuestions(lines)
+      const now = Date.now()
+      const quiz: Quiz = {
+        id: crypto.randomUUID(),
+        title: pasteTitle.trim() || 'Đề dán từ văn bản',
+        sourceFileName: 'paste-text',
+        sourceFileType: 'manual',
+        createdAt: now,
+        updatedAt: now,
+        questions,
+        unparsedBlocks,
+      }
+      await saveQuizWithMedia(quiz, [])
+      await refreshQuizzes()
+      setShowPasteModal(false)
+      setPasteTitle('')
+      setPasteContent('')
+      setReviewQuizId(quiz.id)
+      setScreen('review')
+    })
+  }
+
+  async function handleViewHistoryAttempt(attempt: QuizAttempt): Promise<void> {
+    await runAction(`history-${attempt.id}`, async () => {
+      const result = await getQuizById(attempt.quizId)
+      if (!result) {
+        throw new Error('Bộ đề của lượt làm bài này không còn tồn tại.')
+      }
+      setCompletedSession({
+        quiz: result.quiz,
+        mediaAssets: result.media,
+        attempt,
+        sessionQuestions: result.quiz.questions,
+        sourceConfig: {
+          mode: attempt.mode,
+          shuffleQuestions: false,
+          shuffleOptions: false,
+        },
+      })
+      setScreen('result')
+    })
   }
 
   function openQuizReview(quizId: string): void {
@@ -818,6 +1040,14 @@ function App() {
         }
       }
 
+      let questionLimit: number | undefined
+      if (sessionQuestionLimit.trim() !== '') {
+        questionLimit = Number(sessionQuestionLimit)
+        if (!Number.isFinite(questionLimit) || questionLimit <= 0) {
+          throw new Error('Số lượng câu hỏi phải lớn hơn 0.')
+        }
+      }
+
       const result = await getQuizById(requestedQuiz.id)
       if (!result) throw new Error('Bộ đề không còn tồn tại trong IndexedDB.')
 
@@ -825,8 +1055,11 @@ function App() {
         mode: sessionMode,
         shuffleQuestions,
         shuffleOptions,
-        ...(sessionSection ? { filterSection: sessionSection } : {}),
+        ...(selectedSections.length > 0
+          ? { filterSections: selectedSections }
+          : {}),
         ...(timeLimitMinutes === undefined ? {} : { timeLimitMinutes }),
+        ...(questionLimit === undefined ? {} : { questionLimit }),
       }
       beginPreparedSession(result.quiz, result.media, config)
     })
@@ -844,6 +1077,7 @@ function App() {
       sessionQuestions,
       sourceConfig: runningSession.sourceConfig,
     })
+    setDraftSession(null)
     setRunningSession(null)
     setScreen('result')
   }
@@ -979,12 +1213,28 @@ function App() {
     }
   }
 
+  const needsReviewCount = useMemo(
+    () =>
+      quizzes.reduce(
+        (total, quiz) =>
+          total +
+          quiz.questions.filter(
+            (question) =>
+              question.correctOptionId === null ||
+              question.parseWarnings.length > 0,
+          ).length,
+        0,
+      ),
+    [quizzes],
+  )
+
+  const themeControl = (
+    <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
+  )
+
   if (screen === 'review' && reviewQuizId) {
     return (
       <div className="min-h-screen bg-app-bg">
-        <div className="mx-auto flex max-w-5xl justify-end px-4 pt-4 sm:px-6 sm:pt-6">
-          <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
-        </div>
         <Suspense
           fallback={
             <p className="mx-auto mt-8 max-w-5xl px-4 text-sm text-muted">
@@ -1003,6 +1253,7 @@ function App() {
           <QuizReviewPage
             key={reviewQuizId}
             quizId={reviewQuizId}
+            themeControl={themeControl}
             onBackToHome={() => void handleReviewBack()}
             onStartQuiz={(quizId) => void handleReviewStart(quizId)}
           />
@@ -1014,9 +1265,6 @@ function App() {
   if (screen === 'playing' && runningSession) {
     return (
       <div className="min-h-screen bg-app-bg">
-        <div className="mx-auto flex max-w-[90rem] justify-end px-4 pt-4 sm:px-6 lg:px-8">
-          <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
-        </div>
         {error && (
           <p
             className="mx-auto mt-3 max-w-3xl rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
@@ -1037,8 +1285,11 @@ function App() {
           quiz={runningSession.playerQuiz}
           mediaAssets={runningSession.mediaAssets}
           config={runningSession.playerConfig}
+          initialDraft={runningSession.initialDraft}
+          themeControl={themeControl}
           onFinish={handlePlayerFinish}
           onExit={() => {
+            setDraftSession(loadDraftSession())
             setRunningSession(null)
             setCompletedSession(null)
             setReviewQuizId(null)
@@ -1052,9 +1303,6 @@ function App() {
   if (screen === 'result' && completedSession) {
     return (
       <div className="min-h-screen bg-app-bg">
-        <div className="mx-auto flex max-w-5xl justify-end px-4 pt-4 sm:px-6 sm:pt-6">
-          <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
-        </div>
         {error && (
           <p
             className="mx-auto mt-3 max-w-5xl rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
@@ -1068,6 +1316,7 @@ function App() {
           mediaAssets={completedSession.mediaAssets}
           attempt={completedSession.attempt}
           sessionQuestions={completedSession.sessionQuestions}
+          themeControl={themeControl}
           onRetryWrong={(questionIds) => void handleRetryWrong(questionIds)}
           onRetryAll={() => void handleRetryAll()}
           onBackToHome={() => {
@@ -1080,100 +1329,330 @@ function App() {
     )
   }
 
+  if (screen === 'history') {
+    return (
+      <div className="min-h-screen bg-app-bg">
+        <Suspense
+          fallback={
+            <p className="mx-auto mt-8 max-w-5xl px-4 text-sm text-muted">
+              Đang tải lịch sử làm bài...
+            </p>
+          }
+        >
+          <QuizHistoryPage
+            themeControl={themeControl}
+            onViewAttempt={(attempt) => void handleViewHistoryAttempt(attempt)}
+            onBackToHome={() => {
+              void refreshQuizzes()
+              setScreen('home')
+            }}
+          />
+        </Suspense>
+      </div>
+    )
+  }
+
+  if (screen === 'catalog') {
+    return (
+      <div className="min-h-screen bg-app-bg">
+        <Suspense
+          fallback={
+            <p className="mx-auto mt-8 max-w-5xl px-4 text-sm text-muted">
+              Đang tải kho đề...
+            </p>
+          }
+        >
+          <QuizCatalogPage
+            themeControl={themeControl}
+            onQuizInstalled={refreshQuizzes}
+            onBackToHome={() => {
+              void refreshQuizzes()
+              setScreen('home')
+            }}
+          />
+        </Suspense>
+      </div>
+    )
+  }
+
   return (
-    <main className="min-h-screen bg-app-bg px-4 py-8 text-ink transition-colors duration-300 sm:px-6 sm:py-12">
-      <div className="mx-auto max-w-5xl">
-        {startupImportLoading && (
-          <div
-            className="mb-6 flex items-center gap-3 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-4 font-semibold text-ink shadow-sm"
-            role="status"
-          >
-            <LoaderCircle className="shrink-0 animate-spin text-accent" size={20} />
-            {isSharedImport
-              ? 'Đang tải bộ đề được chia sẻ...'
-              : 'Đang tải bộ đề công khai...'}
-          </div>
-        )}
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-              <BookOpen size={22} aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold tracking-wide text-accent">
-                KumoQuiz
-              </p>
-              <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-                Thư viện đề
-              </h1>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {deferredPrompt && (
-              <button
-                type="button"
-                onClick={() => void installApp()}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition hover:border-accent/50 hover:bg-accent/15"
-              >
-                <Download size={15} aria-hidden="true" />
-                Cài đặt ra Desktop
-              </button>
-            )}
-            <span className="hidden items-center gap-2 rounded-full border border-line bg-surface px-3 py-2 text-xs text-muted sm:inline-flex">
-              <Database size={14} aria-hidden="true" />
-              {persistLabel}
-            </span>
-            <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
-          </div>
-        </header>
-
-        <div className="mb-6">
-          <Suspense
-            fallback={
-              <div className="flex min-h-64 items-center justify-center rounded-3xl border-2 border-dashed border-line bg-surface text-sm text-muted">
-                Đang tải vùng nhập file...
+    <div className="min-h-screen bg-app-bg text-ink transition-colors duration-300">
+      <div className="mx-auto flex max-w-7xl flex-col lg:flex-row">
+        <aside className="w-full shrink-0 border-b border-line bg-surface p-5 lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
+          <div className="flex items-center justify-between lg:justify-start lg:gap-3">
+            <div className="flex items-center gap-3">
+              <img
+                src={`${import.meta.env.BASE_URL}app-icon.jpg`}
+                alt="KumoQuiz"
+                className="size-12 rounded-xl object-cover shadow-xs"
+              />
+              <div>
+                <p className="text-sm font-bold tracking-tight">KumoQuiz</p>
+                <p className="text-[11px] text-muted">Learning Dashboard</p>
               </div>
-            }
-          >
-            <FileDropzone
-              onQuizImported={(quizId) => void handleQuizImported(quizId)}
-            />
-          </Suspense>
-        </div>
+            </div>
+            <div className="lg:hidden">{themeControl}</div>
+          </div>
 
-        <section className="mb-6 rounded-3xl border border-line bg-surface p-5 shadow-sm sm:p-6">
-          <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
+          <nav className="mt-5 flex gap-2 overflow-x-auto pb-1 lg:mt-6 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+            <a
+              href="#library-section"
+              className="flex shrink-0 items-center gap-2.5 rounded-xl bg-[#E0F2FE] px-3 py-2.5 text-xs font-semibold text-[#0369A1] dark:bg-sky-950/60 dark:text-sky-300"
+            >
+              <LayoutGrid size={16} aria-hidden="true" />
+              Tổng quan & Thư viện
+            </a>
+            <button
+              type="button"
+              onClick={() => setScreen('history')}
+              className="flex shrink-0 items-center justify-between gap-2.5 rounded-xl bg-[#F5F8FA] px-3 py-2.5 text-left text-xs font-medium text-muted transition hover:text-ink dark:bg-app-bg"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <History size={16} aria-hidden="true" />
+                Lịch sử làm bài
+              </span>
+              <span className="rounded-full bg-app-bg px-2 py-0.5 text-[11px]">
+                {attemptStats.count}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('catalog')}
+              className="flex shrink-0 items-center gap-2.5 rounded-xl bg-[#F5F8FA] px-3 py-2.5 text-left text-xs font-medium text-muted transition hover:text-ink dark:bg-app-bg"
+            >
+              <Share2 size={16} aria-hidden="true" />
+              Kho đề cộng đồng
+            </button>
+          </nav>
+
+          <div className="mt-6 hidden rounded-2xl border border-line bg-app-bg p-4 lg:block">
+            <p className="text-xs font-semibold text-ink">Tạo / Tải đề mới</p>
+            <p className="mt-1 text-[11px] leading-5 text-muted">
+              Hỗ trợ .DOCX, .PDF 1–2 cột, .ZIP hoặc tạo đề trống.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setPasteTitle('')
+                setPasteContent('')
+                setShowPasteModal(true)
+              }}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-accent py-2 text-xs font-semibold text-white transition hover:opacity-90 dark:text-[#111827]"
+            >
+              <Plus size={14} aria-hidden="true" />
+              Tạo / Tải đề mới
+            </button>
+          </div>
+        </aside>
+
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {startupImportLoading && (
+            <div
+              className="mb-6 flex items-center gap-3 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-4 font-semibold text-ink shadow-sm"
+              role="status"
+            >
+              <LoaderCircle className="shrink-0 animate-spin text-accent" size={20} />
+              {isSharedImport
+                ? 'Đang tải bộ đề được chia sẻ...'
+                : 'Đang tải bộ đề công khai...'}
+            </div>
+          )}
+
+          {draftSession && (
+            <div
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3.5 text-sm shadow-xs"
+              role="status"
+            >
+              <div>
+                <p className="font-semibold text-ink">
+                  Bạn có bài làm đang dở: {draftSession.quizTitle}
+                </p>
+                <p className="text-xs text-muted">
+                  Đã trả lời {Object.keys(draftSession.answers).length}/
+                  {draftSession.sessionQuestionIds.length} câu
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleResumeDraft()}
+                  className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                >
+                  Làm tiếp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearDraftSession()
+                    setDraftSession(null)
+                  }}
+                  className="rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-muted transition hover:text-ink"
+                >
+                  Bỏ qua
+                </button>
+              </div>
+            </div>
+          )}
+
+          <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold">Bộ đề trên thiết bị</h2>
+              <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+                Xin chào, sẵn sàng ôn tập chưa?
+              </h1>
               <p className="mt-1 text-sm text-muted">
-                Dữ liệu được lưu cục bộ trong IndexedDB của trình duyệt.
-              </p>
-              <p className="mt-2 flex items-center gap-2 text-xs text-muted sm:hidden">
-                <Database size={14} aria-hidden="true" />
-                {persistLabel}
+                Dữ liệu được lưu cục bộ an toàn trong IndexedDB của trình duyệt.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void handleSeedQuiz()}
                 disabled={isBusy}
-                className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-muted transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busyAction === 'seed' ? (
-                  <LoaderCircle className="animate-spin" size={16} />
+                  <LoaderCircle className="animate-spin" size={14} />
                 ) : (
-                  <BookOpen size={16} aria-hidden="true" />
+                  <BookOpen size={14} aria-hidden="true" />
                 )}
-                Nạp bộ đề mẫu (MOCK_QUIZ)
+                Dùng thử bộ đề mẫu
               </button>
-              <label className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line px-4 py-2.5 text-sm font-medium transition hover:border-accent hover:text-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-                {busyAction === 'import' ? (
-                  <LoaderCircle className="animate-spin" size={16} />
-                ) : (
-                  <FileUp size={16} aria-hidden="true" />
+              {deferredPrompt && (
+                <button
+                  type="button"
+                  onClick={() => void installApp()}
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition hover:border-accent/50 hover:bg-accent/15"
+                >
+                  <Download size={15} aria-hidden="true" />
+                  Cài đặt ra Desktop
+                </button>
+              )}
+              <span className="hidden items-center gap-2 rounded-full border border-line bg-surface px-3 py-2 text-xs text-muted sm:inline-flex">
+                <Database size={14} aria-hidden="true" />
+                {persistLabel}
+              </span>
+              <div className="hidden lg:block">{themeControl}</div>
+            </div>
+          </header>
+
+          <section
+            aria-label="Thống kê học tập"
+            className="mb-5 grid gap-4 sm:grid-cols-3"
+          >
+            <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+              <p className="text-xs font-medium text-muted">Bộ đề đã lưu</p>
+              <p className="font-display mt-2 text-3xl font-bold text-ink">
+                {quizzes.length}
+              </p>
+              <p className="mt-1 text-xs text-muted">Lưu trữ offline</p>
+            </div>
+            <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+              <p className="text-xs font-medium text-muted">Điểm trung bình</p>
+              <p className="font-display mt-2 text-3xl font-bold text-accent">
+                {attemptStats.averageScore !== null
+                  ? attemptStats.averageScore.toFixed(2)
+                  : '—'}
+                {attemptStats.averageScore !== null && (
+                  <span className="text-sm font-normal text-muted"> / 10</span>
                 )}
-                Nhập từ file .ZIP
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Qua {attemptStats.count} lượt làm bài
+              </p>
+            </div>
+            <div
+              className={`flex items-center justify-between gap-3 rounded-2xl border p-5 shadow-xs ${
+                needsReviewCount > 0
+                  ? 'border-[#FDE68A] bg-[#FFFBEB]/60 dark:border-amber-700/60 dark:bg-amber-950/20'
+                  : 'border-line bg-surface'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-medium text-muted">Cần kiểm duyệt</p>
+                <p className="font-display mt-2 text-3xl font-bold text-ink">
+                  {needsReviewCount}{' '}
+                  <span className="text-sm font-normal text-muted">câu</span>
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  Thiếu đáp án hoặc có cảnh báo
+                </p>
+              </div>
+              {needsReviewCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilterNeedsReviewOnly((prev) => !prev)}
+                  className={`shrink-0 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    filterNeedsReviewOnly
+                      ? 'border-[#B45309] bg-[#B45309] text-white'
+                      : 'border-[#FDE68A] bg-surface text-[#B45309] hover:bg-[#FFFBEB] dark:border-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {filterNeedsReviewOnly ? 'Hiện tất cả' : 'Rà soát ngay'}
+                </button>
+              )}
+            </div>
+          </section>
+
+          <div
+            id="dropzone-section"
+            className="mb-6 flex min-h-[76px] flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-dashed border-[#BAE6FD] bg-surface px-4 py-3 shadow-xs dark:border-sky-500/40"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7] dark:bg-sky-950 dark:text-sky-300">
+                <UploadCloud size={20} aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-ink">
+                  Kéo thả file .DOCX, .PDF (1–2 cột) vào đây để tách câu hỏi tự động
+                </p>
+                <p className="text-xs text-muted">
+                  Hoặc thả file vào bất kỳ đâu trên cửa sổ
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Suspense fallback={null}>
+                <div className="hidden">
+                  <FileDropzone
+                    onQuizImported={(quizId) => void handleQuizImported(quizId)}
+                  />
+                </div>
+              </Suspense>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 dark:text-[#111827]">
+                <FileUp size={14} aria-hidden="true" />
+                Chọn từ máy
+                <input
+                  type="file"
+                  accept=".docx,.pdf,.zip"
+                  disabled={isBusy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file && file.name.toLowerCase().endsWith('.zip')) {
+                      void handleFileChange(event)
+                    } else if (file) {
+                      const input = document.querySelector<HTMLInputElement>(
+                        '#dropzone-section input[type="file"][accept*="docx"]',
+                      )
+                      if (input) {
+                        const dt = new DataTransfer()
+                        dt.items.add(file)
+                        input.files = dt.files
+                        input.dispatchEvent(new Event('change', { bubbles: true }))
+                      }
+                    }
+                    event.target.value = ''
+                  }}
+                  className="sr-only"
+                />
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                {busyAction === 'import' ? (
+                  <LoaderCircle className="animate-spin" size={14} />
+                ) : (
+                  <FileUp size={14} aria-hidden="true" />
+                )}
+                Nhập .ZIP
                 <input
                   type="file"
                   accept=".zip"
@@ -1184,146 +1663,327 @@ function App() {
               </label>
               <button
                 type="button"
+                onClick={() => {
+                  setPasteTitle('')
+                  setPasteContent('')
+                  setShowPasteModal(true)
+                }}
+                disabled={isBusy}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <ClipboardPaste size={14} aria-hidden="true" />
+                Dán văn bản
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleCreateBlankQuiz()}
                 disabled={isBusy}
-                className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line px-4 py-2.5 text-sm font-medium transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busyAction === 'create-blank' ? (
-                  <LoaderCircle className="animate-spin" size={16} />
+                  <LoaderCircle className="animate-spin" size={14} />
                 ) : (
-                  <Plus size={16} aria-hidden="true" />
+                  <Plus size={14} aria-hidden="true" />
                 )}
-                + Tạo đề trống
+                Tạo đề trống
               </button>
             </div>
           </div>
-        </section>
 
-        {error && (
-          <div
-            className="mb-4 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-            role="alert"
-          >
-            {error}
-          </div>
-        )}
-        {notice && (
-          <div
-            className="mb-4 rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm text-ink"
-            role="status"
-          >
-            {notice}
-          </div>
-        )}
-
-        <section aria-label="Danh sách bộ đề" className="space-y-3">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 rounded-3xl border border-line bg-surface p-10 text-sm text-muted">
-              <LoaderCircle className="animate-spin" size={18} />
-              Đang tải dữ liệu...
+          {error && (
+            <div
+              className="mb-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C] dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              role="alert"
+            >
+              {error}
             </div>
-          ) : quizzes.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-line bg-surface/70 px-5 py-12 text-center">
-              <BookOpen className="mx-auto text-muted" size={28} aria-hidden="true" />
-              <h2 className="mt-3 font-semibold">Chưa có bộ đề nào</h2>
-              <p className="mt-1 text-sm text-muted">
-                Nạp bộ đề mẫu hoặc nhập một bản sao lưu ZIP để bắt đầu.
-              </p>
-            </div>
-          ) : (
-            quizzes.map((quiz) => {
-              const unansweredCount = quiz.questions.filter(
-                (question) => question.correctOptionId === null,
-              ).length
-
-              return (
-                <article
-                  key={quiz.id}
-                  className="flex flex-col justify-between gap-4 rounded-3xl border border-line bg-surface p-5 shadow-sm xl:flex-row xl:items-center xl:p-6"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="truncate text-base font-semibold sm:text-lg">
-                        {quiz.title}
-                      </h2>
-                      {unansweredCount > 0 && (
-                        <span className="whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
-                          Thiếu {unansweredCount} đáp án
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-                      {quiz.questions.length} câu hỏi
-                      <span aria-hidden="true">
-                        ·
-                      </span>
-                      Cập nhật {formatUpdatedAt(quiz.updatedAt)}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openSessionConfig(quiz)}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-                  >
-                    <Play size={15} aria-hidden="true" />
-                    Làm bài
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openQuizReview(quiz.id)}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent disabled:opacity-50"
-                  >
-                    <Check size={15} aria-hidden="true" />
-                    Kiểm duyệt / Gán đáp án
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleExport(quiz)}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent disabled:opacity-50"
-                  >
-                    {busyAction === `export-${quiz.id}` ? (
-                      <LoaderCircle className="animate-spin" size={15} />
-                    ) : (
-                      <Download size={15} aria-hidden="true" />
-                    )}
-                    Xuất .ZIP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleShowDetails(quiz)}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent disabled:opacity-50"
-                  >
-                    {busyAction === `details-${quiz.id}` ? (
-                      <LoaderCircle className="animate-spin" size={15} />
-                    ) : (
-                      <Eye size={15} aria-hidden="true" />
-                    )}
-                    {details?.quiz.id === quiz.id ? 'Đóng chi tiết' : 'Xem chi tiết'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(quiz)}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-sm font-medium text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950/30"
-                  >
-                    {busyAction === `delete-${quiz.id}` ? (
-                      <LoaderCircle className="animate-spin" size={15} />
-                    ) : (
-                      <Trash2 size={15} aria-hidden="true" />
-                    )}
-                    Xóa
-                  </button>
-                  </div>
-                </article>
-              )
-            })
           )}
-        </section>
+
+          <GlobalDragOverlay
+            enabled={screen === 'home' && !isBusy}
+            onFileDrop={(file) => {
+              if (file.name.toLowerCase().endsWith('.zip')) {
+                void importQuizFromZip(file).then(async (imported) => {
+                  await handleQuizImported(imported.id)
+                  setNotice(`Đã nhập bộ đề “${imported.title}”.`)
+                })
+              } else {
+                const input = document.querySelector<HTMLInputElement>(
+                  '#dropzone-section input[type="file"][accept*="docx"]',
+                )
+                if (input) {
+                  const dt = new DataTransfer()
+                  dt.items.add(file)
+                  input.files = dt.files
+                  input.dispatchEvent(new Event('change', { bubbles: true }))
+                }
+              }
+            }}
+          />
+
+          <FloatingToast message={notice} onClose={() => setNotice(null)} />
+
+          <section id="library-section" aria-label="Danh sách bộ đề">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-bold">
+                Thư viện đề của bạn ({quizzes.length})
+              </h2>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void handleImportByCode()
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={shareCodeInput}
+                  onChange={(event) => setShareCodeInput(event.target.value)}
+                  placeholder="Nhập mã đề (vd: LUAT01)"
+                  disabled={isBusy}
+                  className="w-44 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium uppercase placeholder:normal-case outline-none transition focus:border-accent"
+                />
+                <button
+                  type="submit"
+                  disabled={isBusy || !shareCodeInput.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                >
+                  {busyAction === 'code' ? (
+                    <LoaderCircle className="animate-spin" size={13} />
+                  ) : (
+                    <Download size={13} aria-hidden="true" />
+                  )}
+                  Tải đề
+                </button>
+              </form>
+            </div>
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 rounded-3xl border border-line bg-surface p-10 text-sm text-muted">
+                <LoaderCircle className="animate-spin" size={18} />
+                Đang tải dữ liệu...
+              </div>
+            ) : quizzes.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-line bg-surface/70 px-5 py-12 text-center">
+                <BookOpen className="mx-auto text-muted" size={28} aria-hidden="true" />
+                <h3 className="mt-3 font-semibold">Chưa có bộ đề nào</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Nạp bộ đề mẫu hoặc nhập một bản sao lưu ZIP để bắt đầu.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {quizzes
+                  .filter((quiz) =>
+                    filterNeedsReviewOnly
+                      ? quiz.questions.some((q) => q.correctOptionId === null)
+                      : true,
+                  )
+                  .map((quiz) => {
+                    const unansweredCount = quiz.questions.filter(
+                      (question) => question.correctOptionId === null,
+                    ).length
+                    const hasDraft = draftSession?.quizId === quiz.id
+                    const answeredInDraft = hasDraft
+                      ? Object.keys(draftSession.answers).length
+                      : 0
+                    const totalQuestions = quiz.questions.length
+                    const progressPercent =
+                      totalQuestions > 0
+                        ? Math.min(
+                            100,
+                            Math.round((answeredInDraft / totalQuestions) * 100),
+                          )
+                        : 0
+                    const displayTitle = formatDisplayTitle(quiz.title)
+                    const isEditingTitle = editingTitleQuizId === quiz.id
+                    const isMenuOpen = openMenuQuizId === quiz.id
+
+                    return (
+                      <article
+                        key={quiz.id}
+                        className="relative flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface p-5 shadow-xs transition hover:border-accent/40"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-semibold uppercase text-[#0369A1] dark:bg-sky-950 dark:text-sky-300">
+                                {quiz.sourceFileType}
+                              </span>
+                              {unansweredCount > 0 ? (
+                                <span className="whitespace-nowrap rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-medium text-[#B45309] dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200">
+                                  Thiếu {unansweredCount} đáp án
+                                </span>
+                              ) : (
+                                <span className="whitespace-nowrap rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-0.5 text-xs font-medium text-[#15803D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200">
+                                  Đủ đáp án
+                                </span>
+                              )}
+                            </div>
+
+                            <div
+                              className="relative"
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenMenuQuizId(isMenuOpen ? null : quiz.id)
+                                }
+                                aria-label={`Thao tác khác cho ${displayTitle}`}
+                                aria-expanded={isMenuOpen}
+                                className="rounded-lg p-1.5 text-muted transition hover:bg-app-bg hover:text-ink"
+                              >
+                                <MoreVertical size={16} aria-hidden="true" />
+                              </button>
+                              {isMenuOpen && (
+                                <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuQuizId(null)
+                                      void handleExport(quiz)
+                                    }}
+                                    disabled={isBusy}
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-ink transition hover:bg-app-bg disabled:opacity-50"
+                                  >
+                                    <Download size={14} aria-hidden="true" />
+                                    Tải xuống (.ZIP)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuQuizId(null)
+                                      void handleShowDetails(quiz)
+                                    }}
+                                    disabled={isBusy}
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-ink transition hover:bg-app-bg disabled:opacity-50"
+                                  >
+                                    <Eye size={14} aria-hidden="true" />
+                                    Xem tài liệu gốc
+                                  </button>
+                                  <div className="my-1 border-t border-line" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuQuizId(null)
+                                      void handleDelete(quiz)
+                                    }}
+                                    disabled={isBusy}
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#B91C1C] transition hover:bg-[#FEF2F2] disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                                  >
+                                    <Trash2 size={14} aria-hidden="true" />
+                                    Xóa bộ đề
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {isEditingTitle ? (
+                            <input
+                              type="text"
+                              value={editingTitleValue}
+                              autoFocus
+                              onChange={(event) =>
+                                setEditingTitleValue(event.target.value)
+                              }
+                              onBlur={() => void handleRenameQuiz(quiz.id)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  void handleRenameQuiz(quiz.id)
+                                } else if (event.key === 'Escape') {
+                                  setEditingTitleQuizId(null)
+                                }
+                              }}
+                              className="mt-2.5 w-full rounded-lg border border-accent bg-app-bg px-2.5 py-1 text-base font-bold text-ink outline-none"
+                            />
+                          ) : (
+                            <div className="group mt-2.5 flex items-start gap-1.5">
+                              <h3
+                                onDoubleClick={() => {
+                                  setEditingTitleQuizId(quiz.id)
+                                  setEditingTitleValue(quiz.title)
+                                }}
+                                title="Nhấp đúp hoặc bấm biểu tượng bút để đổi tên"
+                                className="line-clamp-2 flex-1 text-base font-bold leading-[1.45] text-ink"
+                              >
+                                {displayTitle}
+                              </h3>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTitleQuizId(quiz.id)
+                                  setEditingTitleValue(quiz.title)
+                                }}
+                                aria-label={`Đổi tên ${displayTitle}`}
+                                className="mt-0.5 shrink-0 rounded-md p-1 text-muted opacity-0 transition hover:bg-app-bg hover:text-accent group-hover:opacity-100 focus:opacity-100"
+                              >
+                                <Pencil size={13} aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
+
+                          <p className="mt-1 text-xs text-muted">
+                            {totalQuestions} câu hỏi · Cập nhật{' '}
+                            {formatUpdatedAt(quiz.updatedAt)}
+                          </p>
+                        </div>
+
+                        <div className="space-y-3">
+                          <div>
+                            <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+                              <span>
+                                Tiến độ ôn tập: {answeredInDraft} /{' '}
+                                {totalQuestions} câu
+                              </span>
+                              {hasDraft && (
+                                <span className="font-semibold text-[#D97706] dark:text-amber-400">
+                                  {progressPercent}%
+                                </span>
+                              )}
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-app-bg">
+                              <div
+                                className="h-full rounded-full bg-[#0284C7] transition-all dark:bg-sky-400"
+                                style={{ width: `${progressPercent}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 border-t border-line pt-3.5">
+                            <button
+                              type="button"
+                              onClick={() => openSessionConfig(quiz)}
+                              disabled={isBusy}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0284C7] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0369A1] disabled:opacity-50 dark:bg-sky-500 dark:text-[#0F172A] dark:hover:bg-sky-400"
+                            >
+                              <Play size={14} aria-hidden="true" />
+                              {hasDraft
+                                ? 'Tiếp tục ôn tập'
+                                : 'Bắt đầu làm bài'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openQuizReview(quiz.id)}
+                              disabled={isBusy}
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-medium transition disabled:opacity-50 ${
+                                unansweredCount > 0
+                                  ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-amber-100/70 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
+                                  : 'border-[#E6E4DD] bg-[#F7F6F2] text-ink hover:border-accent hover:text-accent dark:border-line dark:bg-app-bg'
+                              }`}
+                            >
+                              <Check size={14} aria-hidden="true" />
+                              Kiểm duyệt
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+              </div>
+            )}
+          </section>
+        </main>
       </div>
 
       {details && (
@@ -1443,22 +2103,78 @@ function App() {
                 </label>
               )}
 
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">
+                    Phạm vi câu hỏi
+                  </span>
+                  {sections.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSections((prev) =>
+                          prev.length === sections.length ? [] : [...sections],
+                        )
+                      }
+                      className="text-xs font-medium text-accent hover:underline"
+                    >
+                      {selectedSections.length === sections.length
+                        ? 'Bỏ chọn tất cả'
+                        : 'Chọn tất cả'}
+                    </button>
+                  )}
+                </div>
+                {sections.length === 0 ? (
+                  <p className="rounded-xl border border-line bg-app-bg px-3 py-2.5 text-sm text-muted">
+                    Toàn bộ đề (không phân phần)
+                  </p>
+                ) : (
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-line bg-app-bg p-3">
+                    {sections.map((section) => {
+                      const checked = selectedSections.includes(section)
+                      return (
+                        <label
+                          key={section}
+                          className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 text-sm transition hover:bg-surface"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedSections((prev) =>
+                                checked
+                                  ? prev.filter((item) => item !== section)
+                                  : [...prev, section],
+                              )
+                            }
+                            className="size-4 accent-[var(--accent)]"
+                          />
+                          <span className="truncate">{section}</span>
+                        </label>
+                      )
+                    })}
+                    {selectedSections.length === 0 && (
+                      <p className="px-2 pt-1 text-xs text-muted">
+                        Không đánh dấu mục nào = làm toàn bộ đề
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold">
-                  Phạm vi câu hỏi
+                  Số lượng câu muốn làm
                 </span>
-                <select
-                  value={sessionSection}
-                  onChange={(event) => setSessionSection(event.target.value)}
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={sessionQuestionLimit}
+                  onChange={(event) => setSessionQuestionLimit(event.target.value)}
+                  placeholder={`Để trống nếu làm toàn bộ (${configQuiz.questions.length} câu)`}
                   className="w-full rounded-xl border border-line bg-app-bg px-3 py-2.5 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20"
-                >
-                  <option value="">Toàn bộ đề</option>
-                  {sections.map((section) => (
-                    <option key={section} value={section}>
-                      {section}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
 
               <fieldset className="space-y-3">
@@ -1525,7 +2241,76 @@ function App() {
           </section>
         </div>
       )}
-    </main>
+      {showPasteModal && (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isBusy) {
+              setShowPasteModal(false)
+            }
+          }}
+        >
+          <section
+            aria-labelledby="paste-quiz-title"
+            aria-modal="true"
+            className="w-full max-w-2xl rounded-3xl border border-line bg-surface p-6 text-ink shadow-2xl"
+            role="dialog"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 id="paste-quiz-title" className="text-lg font-semibold">
+                  Tạo đề từ văn bản thô
+                </h2>
+                <p className="mt-1 text-xs text-muted">
+                  Dán danh sách câu hỏi (Câu 1..., A..., B..., C..., D...) để tách tự động.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPasteModal(false)}
+                aria-label="Đóng hộp thoại"
+                className="rounded-lg p-2 text-muted hover:bg-app-bg hover:text-ink"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={pasteTitle}
+              onChange={(event) => setPasteTitle(event.target.value)}
+              placeholder="Tên bộ đề (tùy chọn)"
+              className="mb-3 w-full rounded-xl border border-line bg-app-bg px-3 py-2.5 text-sm outline-none focus:border-accent"
+            />
+            <textarea
+              value={pasteContent}
+              onChange={(event) => setPasteContent(event.target.value)}
+              rows={8}
+              placeholder="Câu 1: ...&#10;A. ...&#10;B. ..."
+              className="w-full resize-y rounded-xl border border-line bg-app-bg px-3 py-2.5 text-sm outline-none focus:border-accent"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPasteModal(false)}
+                className="rounded-xl border border-line px-4 py-2 text-sm font-medium hover:border-accent"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateFromPaste()}
+                disabled={isBusy}
+                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <ClipboardPaste size={15} aria-hidden="true" />
+                Tạo bộ đề
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
   )
 }
 

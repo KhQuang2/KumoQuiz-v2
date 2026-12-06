@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KumoQuiz — Xem trước 5 Phương án UX/UI Trang chủ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: 'Be Vietnam Pro', sans-serif;
+      }
+      .tab-panel {
+        display: none;
+      }
+      .tab-panel.active {
+        display: block;
+        animation: fadeIn 0.2s ease-out;
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-slate-950 text-slate-100 antialiased">
+    <!-- Thanh chuyển đổi 5 Tab cố định trên cùng -->
+    <nav class="sticky top-0 z-50 border-b border-slate-800 bg-slate-950/95 backdrop-blur">
+      <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex items-center gap-3">
+          <div class="flex size-9 items-center justify-center rounded-xl bg-teal-500/15 text-teal-400">
+            <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-sm font-bold tracking-wide text-white">KumoQuiz UI Concepts</h1>
+            <p class="text-xs text-slate-400">Chọn tab để so sánh 5 phương án Trang chủ</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Phương án giao diện">
+          <button
+            type="button"
+            data-tab="tab-1"
+            class="tab-btn rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white transition"
+          >
+            1. Tối giản tập trung
+          </button>
+          <button
+            type="button"
+            data-tab="tab-2"
+            class="tab-btn rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
+          >
+            2. Learning Dashboard
+          </button>
+          <button
+            type="button"
+            data-tab="tab-3"
+            class="tab-btn rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
+          >
+            3. Gamified Study
+          </button>
+          <button
+            type="button"
+            data-tab="tab-4"
+            class="tab-btn rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
+          >
+            4. Split Workspace
+          </button>
+          <button
+            type="button"
+            data-tab="tab-5"
+            class="tab-btn rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
+          >
+            5. Mobile-First App
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- ========================================================= -->
+    <!-- PHƯƠNG ÁN 1: TỐI GIẢN TẬP TRUNG (ZEN FOCUS)               -->
+    <!-- ========================================================= -->
+    <section id="tab-1" class="tab-panel active">
+      <!-- Tóm tắt User Flow -->
+      <div class="border-b border-slate-800 bg-slate-900/90 px-4 py-4">
+        <div class="mx-auto max-w-5xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-teal-400">
+            Phương án 1 · Tối giản tập trung (Zen Focus) — Luồng trải nghiệm
+          </p>
+          <ul class="mt-2 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-teal-400"></span>
+              <span><strong>Mở app là làm việc ngay:</strong> Vùng kéo-thả PDF/DOCX nằm ở trung tâm, ít chi tiết gây nhiễu.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-teal-400"></span>
+              <span><strong>Nhập đề linh hoạt:</strong> Dán văn bản thô hoặc nhập từ liên kết GitHub chỉ bằng 1 hàng nút phụ gọn.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-teal-400"></span>
+              <span><strong>Danh sách đề tinh gọn:</strong> Chỉ hiện tên đề, số câu, trạng thái đáp án và nút "Làm bài" nổi bật.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Khung giao diện minh họa -->
+      <div class="min-h-screen bg-[#FAF9F5] px-4 py-10 text-stone-800 sm:px-6">
+        <div class="mx-auto max-w-4xl">
+          <header class="mb-10 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <!-- SVG Linh vật đám mây Kumo tối giản -->
+              <svg class="size-10 text-emerald-700" viewBox="0 0 48 48" fill="none">
+                <rect width="48" height="48" rx="14" fill="#ECFDF5" />
+                <path
+                  d="M33.5 31H15.5C12.46 31 10 28.54 10 25.5C10 22.69 12.11 20.38 14.84 20.04C15.86 16.55 19.08 14 22.9 14C27.54 14 31.3 17.76 31.3 22.4C31.3 22.63 31.29 22.86 31.27 23.09C33.39 23.48 35 25.34 35 27.58C35 29.47 33.47 31 33.5 31Z"
+                  fill="#047857"
+                />
+                <circle cx="20.5" cy="24" r="1.3" fill="white" />
+                <circle cx="26.5" cy="24" r="1.3" fill="white" />
+              </svg>
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-widest text-emerald-700">KumoQuiz</span>
+                <h2 class="text-xl font-bold text-stone-900">Không gian ôn tập</h2>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-medium text-stone-600 shadow-sm hover:border-emerald-600 hover:text-emerald-700">
+                Lịch sử làm bài
+              </button>
+              <button class="rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-medium text-stone-600 shadow-sm">
+                Chế độ tối
+              </button>
+            </div>
+          </header>
+
+          <!-- Dropzone tập trung -->
+          <div class="rounded-3xl border-2 border-dashed border-stone-300 bg-white p-8 text-center shadow-sm transition hover:border-emerald-600">
+            <svg class="mx-auto size-12 text-emerald-700" viewBox="0 0 48 48" fill="none">
+              <circle cx="24" cy="24" r="22" fill="#ECFDF5" />
+              <path d="M24 15v14m0-14-5 5m5-5 5 5" stroke="#047857" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M16 32h16" stroke="#047857" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+            <h3 class="mt-4 text-lg font-semibold text-stone-900">Kéo thả file đề thi (.DOCX, .PDF) vào đây</h3>
+            <p class="mt-1 text-sm text-stone-500">Tự động tách câu hỏi, công thức toán và hình ảnh ngay trên trình duyệt</p>
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
+              <button class="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800">
+                Chọn file từ máy
+              </button>
+              <button class="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-700 hover:border-emerald-600">
+                Dán văn bản thô
+              </button>
+              <button class="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-700 hover:border-emerald-600">
+                Nhập từ Link / GitHub
+              </button>
+              <button class="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-700 hover:border-emerald-600">
+                Tạo đề trống
+              </button>
+            </div>
+          </div>
+
+          <!-- Danh sách bộ đề -->
+          <div class="mt-10">
+            <div class="mb-4 flex items-center justify-between">
+              <h3 class="text-base font-bold text-stone-900">Thư viện đề của bạn (2)</h3>
+              <span class="text-xs text-stone-500">Lưu cục bộ IndexedDB</span>
+            </div>
+
+            <div class="space-y-3">
+              <article class="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h4 class="font-semibold text-stone-900">Pháp luật đại cương</h4>
+                    <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">Đủ đáp án</span>
+                  </div>
+                  <p class="mt-1 text-xs text-stone-500">120 câu hỏi · Cập nhật hôm nay · Điểm gần nhất: 8.75/10</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
+                    Làm bài
+                  </button>
+                  <button class="rounded-xl border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:border-emerald-600">
+                    Kiểm duyệt
+                  </button>
+                  <button class="rounded-xl border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:border-emerald-600">
+                    Xuất ZIP
+                  </button>
+                </div>
+              </article>
+
+              <article class="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h4 class="font-semibold text-stone-900">Sở hữu trí tuệ</h4>
+                    <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">Thiếu 4 đáp án</span>
+                  </div>
+                  <p class="mt-1 text-xs text-stone-500">60 câu hỏi · Nhập từ PDF 2 cột · Chưa làm bài</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
+                    Làm bài
+                  </button>
+                  <button class="rounded-xl border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:border-emerald-600">
+                    Kiểm duyệt
+                  </button>
+                  <button class="rounded-xl border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:border-emerald-600">
+                    Xuất ZIP
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PHƯƠNG ÁN 2: BẢNG ĐIỀU KHIỂN HỌC TẬP (DASHBOARD)          -->
+    <!-- ========================================================= -->
+    <section id="tab-2" class="tab-panel">
+      <div class="border-b border-slate-800 bg-slate-900/90 px-4 py-4">
+        <div class="mx-auto max-w-6xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+            Phương án 2 · Bảng điều khiển học tập (Learning Dashboard) — Luồng trải nghiệm
+          </p>
+          <ul class="mt-2 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-indigo-400"></span>
+              <span><strong>Sidebar điều hướng cố định:</strong> Chuyển nhanh giữa Thư viện đề, Lịch sử làm bài, Kho đề cộng đồng và Nhập đề.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-indigo-400"></span>
+              <span><strong>Theo dõi tiến độ trực quan:</strong> 3 thẻ thống kê (Tổng bộ đề, Câu đã luyện, Điểm trung bình) ngay đầu trang.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-indigo-400"></span>
+              <span><strong>Hành động tiếp nối:</strong> Nhấn "Tiếp tục ôn tập" hoặc chọn bộ đề từ lưới thẻ để vào thi ngay.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="min-h-screen bg-slate-50 text-slate-800">
+        <div class="mx-auto flex max-w-7xl flex-col lg:flex-row">
+          <!-- Sidebar trái -->
+          <aside class="w-full border-b border-slate-200 bg-white p-5 lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
+            <div class="flex items-center gap-3">
+              <div class="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                </svg>
+              </div>
+              <div>
+                <p class="text-sm font-bold text-slate-900">KumoQuiz</p>
+                <p class="text-[11px] text-slate-500">Learning Dashboard</p>
+              </div>
+            </div>
+
+            <nav class="mt-6 space-y-1">
+              <a class="flex items-center gap-3 rounded-xl bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-700">
+                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+                Tổng quan & Thư viện
+              </a>
+              <a class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
+                </svg>
+                Lịch sử làm bài (8)
+              </a>
+              <a class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                Kho đề GitHub / Link
+              </a>
+            </nav>
+
+            <div class="mt-8 rounded-2xl bg-indigo-950 p-4 text-white">
+              <p class="text-xs font-semibold text-indigo-200">Nhập nhanh đề mới</p>
+              <p class="mt-1 text-[11px] text-indigo-300">Hỗ trợ PDF, DOCX hoặc dán text</p>
+              <button class="mt-3 w-full rounded-xl bg-indigo-500 py-2 text-xs font-semibold text-white hover:bg-indigo-400">
+                + Tải lên đề thi
+              </button>
+            </div>
+          </aside>
+
+          <!-- Nội dung Dashboard -->
+          <main class="flex-1 p-6 lg:p-8">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 class="text-2xl font-bold text-slate-900">Xin chào, sẵn sàng ôn tập chưa?</h2>
+                <p class="mt-1 text-sm text-slate-500">Theo dõi tiến độ và quản lý ngân hàng đề offline của bạn.</p>
+              </div>
+              <div class="flex gap-2">
+                <button class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:border-indigo-500">
+                  Dán văn bản thô
+                </button>
+                <button class="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700">
+                  Nhập từ Link / ZIP
+                </button>
+              </div>
+            </div>
+
+            <!-- 3 Thẻ thống kê -->
+            <div class="mt-6 grid gap-4 sm:grid-cols-3">
+              <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <p class="text-xs font-medium text-slate-500">Bộ đề đã lưu</p>
+                <p class="mt-2 text-3xl font-bold text-slate-900">12</p>
+                <p class="mt-1 text-xs text-emerald-600">+2 đề mới tuần này</p>
+              </div>
+              <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <p class="text-xs font-medium text-slate-500">Điểm trung bình</p>
+                <p class="mt-2 text-3xl font-bold text-indigo-600">8.45<span class="text-sm font-normal text-slate-400">/10</span></p>
+                <p class="mt-1 text-xs text-slate-500">Qua 8 lượt thi thử</p>
+              </div>
+              <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <p class="text-xs font-medium text-slate-500">Cần kiểm duyệt</p>
+                <p class="mt-2 text-3xl font-bold text-amber-600">4 <span class="text-sm font-normal text-slate-400">câu</span></p>
+                <p class="mt-1 text-xs text-slate-500">Thuộc đề Sở hữu trí tuệ</p>
+              </div>
+            </div>
+
+            <!-- Danh sách đề dạng Grid -->
+            <h3 class="mt-8 mb-4 text-base font-bold text-slate-900">Bộ đề gần đây</h3>
+            <div class="grid gap-4 md:grid-cols-2">
+              <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <span class="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">DOCX</span>
+                    <h4 class="mt-2 text-base font-bold text-slate-900">Pháp luật đại cương</h4>
+                    <p class="mt-1 text-xs text-slate-500">120 câu · Đã gán đủ đáp án</p>
+                  </div>
+                  <svg class="size-10 text-indigo-600" viewBox="0 0 40 40" fill="none">
+                    <circle cx="20" cy="20" r="18" stroke="#E0E7FF" stroke-width="4" />
+                    <path d="M20 2a18 18 0 1 1-12.7 30.7" stroke="#4F46E5" stroke-width="4" stroke-linecap="round" />
+                  </svg>
+                </div>
+                <div class="mt-5 flex gap-2 border-t border-slate-100 pt-4">
+                  <button class="flex-1 rounded-xl bg-indigo-600 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
+                    Vào thi ngay
+                  </button>
+                  <button class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:border-indigo-500">
+                    Kiểm duyệt
+                  </button>
+                </div>
+              </article>
+
+              <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <span class="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">PDF 2 CỘT</span>
+                    <h4 class="mt-2 text-base font-bold text-slate-900">Sở hữu trí tuệ</h4>
+                    <p class="mt-1 text-xs text-slate-500">60 câu · Thiếu 4 đáp án</p>
+                  </div>
+                  <svg class="size-10 text-amber-500" viewBox="0 0 40 40" fill="none">
+                    <circle cx="20" cy="20" r="18" stroke="#FEF3C7" stroke-width="4" />
+                    <path d="M20 2a18 18 0 0 1 18 18" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
+                  </svg>
+                </div>
+                <div class="mt-5 flex gap-2 border-t border-slate-100 pt-4">
+                  <button class="flex-1 rounded-xl bg-indigo-600 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
+                    Vào thi ngay
+                  </button>
+                  <button class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:border-indigo-500">
+                    Kiểm duyệt
+                  </button>
+                </div>
+              </article>
+            </div>
+          </main>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PHƯƠNG ÁN 3: THẺ TRÒ CHƠI SINH ĐỘNG (GAMIFIED STUDY)      -->
+    <!-- ========================================================= -->
+    <section id="tab-3" class="tab-panel">
+      <div class="border-b border-slate-800 bg-slate-900/90 px-4 py-4">
+        <div class="mx-auto max-w-6xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-amber-400">
+            Phương án 3 · Thẻ trò chơi sinh động (Gamified Study) — Luồng trải nghiệm
+          </p>
+          <ul class="mt-2 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-amber-400"></span>
+              <span><strong>Tạo động lực học mỗi ngày:</strong> Linh vật Kumo chào đón cùng huy hiệu chuỗi ngày học (Streak) và thanh XP.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-amber-400"></span>
+              <span><strong>Nạp đề như mở rương mới:</strong> Khu vực kéo thả file nổi bật với màu sắc tươi sáng, nút bấm to rõ.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-amber-400"></span>
+              <span><strong>Bộ đề dạng Game Card:</strong> Có thanh tiến độ chinh phục, huy chương hoàn thành và nút "Chơi ngay".</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="min-h-screen bg-gradient-to-br from-violet-50 via-amber-50/40 to-rose-50 px-4 py-10 text-slate-800">
+        <div class="mx-auto max-w-5xl">
+          <!-- Banner Linh vật & Huy hiệu -->
+          <div class="flex flex-col items-center justify-between gap-6 rounded-3xl bg-gradient-to-r from-violet-600 to-fuchsia-600 p-6 text-white shadow-lg sm:flex-row sm:p-8">
+            <div class="flex items-center gap-4">
+              <!-- SVG Linh vật Kumo đội vương miện -->
+              <svg class="size-16 shrink-0" viewBox="0 0 64 64" fill="none">
+                <circle cx="32" cy="32" r="30" fill="white" fill-opacity="0.18" />
+                <path d="M22 18l4-5 6 4 6-4 4 5H22z" fill="#FBBF24" />
+                <path
+                  d="M45 43H20c-4.4 0-8-3.6-8-8 0-4.1 3.1-7.5 7.1-7.9C20.6 22.4 25 19 30.2 19c6.5 0 11.8 5.3 11.8 11.8 0 .3 0 .7-.1 1 3 .6 5.1 3.2 5.1 6.3 0 2.7-2.2 4.9-2 4.9z"
+                  fill="white"
+                />
+                <circle cx="27" cy="33" r="2" fill="#4C1D95" />
+                <circle cx="36" cy="33" r="2" fill="#4C1D95" />
+                <path d="M29 37c1.5 1.5 4 1.5 5.5 0" stroke="#4C1D95" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              <div>
+                <span class="inline-block rounded-full bg-amber-400/20 px-3 py-0.5 text-xs font-bold text-amber-200">
+                  Chuỗi 5 ngày liên tiếp
+                </span>
+                <h2 class="mt-1 text-2xl font-extrabold">Chinh phục đề thi cùng Kumo!</h2>
+                <p class="mt-1 text-xs text-violet-100">Bạn đã hoàn thành 180/240 câu hỏi trong tuần này</p>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <button class="rounded-2xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-900 shadow hover:bg-amber-300">
+                + Nạp đề mới
+              </button>
+              <button class="rounded-2xl bg-white/15 px-4 py-2.5 text-xs font-bold text-white backdrop-blur hover:bg-white/25">
+                Dán text nhanh
+              </button>
+            </div>
+          </div>
+
+          <!-- Thẻ bộ đề Game Card -->
+          <div class="mt-8 grid gap-5 md:grid-cols-2">
+            <article class="rounded-3xl border-2 border-violet-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-700">120 câu hỏi</span>
+                <!-- SVG Huy hiệu tiến độ -->
+                <svg class="size-8 text-amber-500" viewBox="0 0 32 32" fill="none">
+                  <circle cx="16" cy="14" r="10" fill="#FEF3C7" stroke="#F59E0B" stroke-width="2" />
+                  <path d="M12 22l-2 8 6-3 6 3-2-8" fill="#F59E0B" />
+                  <path d="M16 9l1.5 3 3.3.5-2.4 2.3.6 3.2L16 16.5 13 18l.6-3.2-2.4-2.3 3.3-.5L16 9z" fill="#D97706" />
+                </svg>
+              </div>
+              <h3 class="mt-4 text-lg font-extrabold text-slate-900">Pháp luật đại cương</h3>
+              <p class="mt-1 text-xs text-slate-500">Đã thuộc 85% câu hỏi · Kỷ lục: 9.25/10</p>
+              <div class="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-violet-100">
+                <div class="h-full w-[85%] rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500"></div>
+              </div>
+              <div class="mt-5 flex gap-2">
+                <button class="flex-1 rounded-2xl bg-violet-600 py-2.5 text-xs font-bold text-white hover:bg-violet-700">
+                  Chơi ngay
+                </button>
+                <button class="rounded-2xl border-2 border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:border-violet-400">
+                  Sửa đề
+                </button>
+              </div>
+            </article>
+
+            <article class="rounded-3xl border-2 border-rose-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">60 câu hỏi</span>
+                <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">Mới nhập</span>
+              </div>
+              <h3 class="mt-4 text-lg font-extrabold text-slate-900">Sở hữu trí tuệ</h3>
+              <p class="mt-1 text-xs text-slate-500">Còn 4 câu chưa có đáp án · Chưa mở khóa kỷ lục</p>
+              <div class="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-rose-100">
+                <div class="h-full w-[15%] rounded-full bg-rose-500"></div>
+              </div>
+              <div class="mt-5 flex gap-2">
+                <button class="flex-1 rounded-2xl bg-rose-500 py-2.5 text-xs font-bold text-white hover:bg-rose-600">
+                  Chơi ngay
+                </button>
+                <button class="rounded-2xl border-2 border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:border-rose-400">
+                  Sửa đề
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PHƯƠNG ÁN 4: KHÔNG GIAN CHIA CỘT (SPLIT WORKSPACE)        -->
+    <!-- ========================================================= -->
+    <section id="tab-4" class="tab-panel">
+      <div class="border-b border-slate-800 bg-slate-900/90 px-4 py-4">
+        <div class="mx-auto max-w-6xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-sky-400">
+            Phương án 4 · Không gian làm việc chia cột (Split Workspace) — Luồng trải nghiệm
+          </p>
+          <ul class="mt-2 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-sky-400"></span>
+              <span><strong>Cột trái (Công cụ nhập liệu):</strong> Tập trung toàn bộ kênh tạo đề: Kéo-thả file, Dán text, Link GitHub, Đề trống.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-sky-400"></span>
+              <span><strong>Cột phải (Thư viện & Lọc nhanh):</strong> Tìm kiếm, lọc đề thiếu đáp án và thao tác trực tiếp trên từng dòng.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-sky-400"></span>
+              <span><strong>Tối ưu màn hình lớn:</strong> Không cần cuộn trang nhiều; mọi tính năng đều nằm trong tầm mắt.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="min-h-screen bg-slate-900 px-4 py-8 text-slate-100 sm:px-6">
+        <div class="mx-auto max-w-7xl">
+          <header class="mb-6 flex items-center justify-between border-b border-slate-800 pb-4">
+            <div class="flex items-center gap-3">
+              <span class="rounded-lg bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-400">WORKSPACE</span>
+              <h2 class="text-lg font-bold">KumoQuiz Studio</h2>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-slate-400">
+              <span class="rounded-full border border-slate-700 px-3 py-1">IndexedDB: Đã bảo vệ</span>
+              <button class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-slate-200 hover:border-sky-500">
+                Lịch sử
+              </button>
+            </div>
+          </header>
+
+          <div class="grid gap-6 lg:grid-cols-12">
+            <!-- Cột trái: Nhập đề -->
+            <div class="space-y-4 lg:col-span-5">
+              <div class="rounded-2xl border-2 border-dashed border-slate-700 bg-slate-800/50 p-6 text-center hover:border-sky-500">
+                <svg class="mx-auto size-10 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="12" y1="18" x2="12" y2="12" />
+                  <polyline points="9 15 12 12 15 15" />
+                </svg>
+                <p class="mt-3 text-sm font-semibold">Kéo thả file .DOCX hoặc .PDF</p>
+                <p class="mt-1 text-xs text-slate-400">Hỗ trợ bố cục 2 cột & công thức toán</p>
+                <button class="mt-4 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400">
+                  Chọn file
+                </button>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <button class="rounded-xl border border-slate-700 bg-slate-800 p-3 text-left hover:border-sky-500">
+                  <p class="text-xs font-semibold text-white">Dán văn bản thô</p>
+                  <p class="mt-0.5 text-[11px] text-slate-400">Copy từ Web/Zalo</p>
+                </button>
+                <button class="rounded-xl border border-slate-700 bg-slate-800 p-3 text-left hover:border-sky-500">
+                  <p class="text-xs font-semibold text-white">Nhập từ GitHub/URL</p>
+                  <p class="mt-0.5 text-[11px] text-slate-400">Đồng bộ gói .kumo.zip</p>
+                </button>
+              </div>
+            </div>
+
+            <!-- Cột phải: Thư viện đề -->
+            <div class="rounded-2xl border border-slate-800 bg-slate-800/40 p-5 lg:col-span-7">
+              <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h3 class="text-sm font-bold">Thư viện đề (2)</h3>
+                <input
+                  type="search"
+                  placeholder="Tìm nhanh bộ đề..."
+                  class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500"
+                />
+              </div>
+
+              <div class="space-y-3">
+                <div class="flex items-center justify-between rounded-xl border border-slate-700/80 bg-slate-900/80 p-4">
+                  <div>
+                    <p class="text-sm font-semibold text-white">Pháp luật đại cương</p>
+                    <p class="mt-1 text-xs text-slate-400">120 câu · Đủ đáp án · 8.75/10</p>
+                  </div>
+                  <div class="flex gap-2">
+                    <button class="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Làm bài</button>
+                    <button class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">Sửa</button>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between rounded-xl border border-slate-700/80 bg-slate-900/80 p-4">
+                  <div>
+                    <p class="text-sm font-semibold text-white">Sở hữu trí tuệ</p>
+                    <p class="mt-1 text-xs text-amber-400">60 câu · Thiếu 4 đáp án</p>
+                  </div>
+                  <div class="flex gap-2">
+                    <button class="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950">Làm bài</button>
+                    <button class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">Sửa</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PHƯƠNG ÁN 5: GIAO DIỆN DI ĐỘNG HIỆN ĐẠI (MOBILE-FIRST)    -->
+    <!-- ========================================================= -->
+    <section id="tab-5" class="tab-panel">
+      <div class="border-b border-slate-800 bg-slate-900/90 px-4 py-4">
+        <div class="mx-auto max-w-6xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+            Phương án 5 · Giao diện di động hiện đại (Mobile-First Card App) — Luồng trải nghiệm
+          </p>
+          <ul class="mt-2 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+              <span><strong>Thao tác bằng một tay:</strong> Thanh điều hướng đáy (Bottom Bar) và nút hành động nhanh nằm trong tầm ngón cái.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+              <span><strong>Thẻ đề dạng vuốt/gọn:</strong> Hiển thị tối ưu trên màn hình nhỏ, ưu tiên nút "Làm bài" và trạng thái ngắn gọn.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-1 size-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+              <span><strong>Nút nổi (+) tạo đề nhanh:</strong> Bấm để chọn PDF/DOCX, dán văn bản hoặc nhập link mà không chiếm diện tích màn hình chính.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="flex min-h-screen items-start justify-center bg-slate-900 px-4 py-10">
+        <!-- Khung mô phỏng thiết bị di động -->
+        <div class="relative w-full max-w-sm overflow-hidden rounded-[2.5rem] border-4 border-slate-700 bg-white text-slate-900 shadow-2xl">
+          <!-- Header App -->
+          <header class="bg-teal-700 px-5 pt-6 pb-8 text-white">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-[11px] font-medium text-teal-200">KumoQuiz PWA</p>
+                <h2 class="text-lg font-bold">Thư viện của tôi</h2>
+              </div>
+              <button class="rounded-full bg-white/15 p-2">
+                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </button>
+            </div>
+            <!-- Quick Action Pills -->
+            <div class="mt-4 flex gap-2 overflow-x-auto pb-1">
+              <span class="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-teal-800">Tất cả (2)</span>
+              <span class="shrink-0 rounded-full bg-teal-600 px-3 py-1 text-xs font-medium text-teal-50">Chưa xong</span>
+              <span class="shrink-0 rounded-full bg-teal-600 px-3 py-1 text-xs font-medium text-teal-50">Kho GitHub</span>
+            </div>
+          </header>
+
+          <!-- Nội dung danh sách -->
+          <div class="-mt-4 space-y-3 rounded-t-3xl bg-slate-50 px-4 pt-5 pb-24">
+            <article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div class="flex items-start justify-between">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Pháp luật đại cương</h3>
+                  <p class="mt-0.5 text-xs text-slate-500">120 câu · 8.75/10</p>
+                </div>
+                <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Sẵn sàng</span>
+              </div>
+              <div class="mt-3 flex gap-2">
+                <button class="flex-1 rounded-xl bg-teal-700 py-2 text-xs font-semibold text-white">Làm bài</button>
+                <button class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600">Sửa</button>
+              </div>
+            </article>
+
+            <article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div class="flex items-start justify-between">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Sở hữu trí tuệ</h3>
+                  <p class="mt-0.5 text-xs text-slate-500">60 câu · Thiếu 4 đáp án</p>
+                </div>
+                <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Cần duyệt</span>
+              </div>
+              <div class="mt-3 flex gap-2">
+                <button class="flex-1 rounded-xl bg-teal-700 py-2 text-xs font-semibold text-white">Làm bài</button>
+                <button class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600">Sửa</button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Floating Action Button -->
+          <button
+            title="Thêm hoặc nhập đề mới"
+            class="absolute right-4 bottom-20 flex size-12 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg"
+          >
+            <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+
+          <!-- Bottom Navigation -->
+          <nav class="absolute inset-x-0 bottom-0 flex items-center justify-around border-t border-slate-200 bg-white py-3 text-[11px] font-medium text-slate-500">
+            <span class="font-semibold text-teal-700">Thư viện</span>
+            <span>Nhập đề</span>
+            <span>Lịch sử</span>
+            <span>Cài đặt</span>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <script>
+      const buttons = document.querySelectorAll('.tab-btn')
+      const panels = document.querySelectorAll('.tab-panel')
+
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-tab')
+
+          buttons.forEach((b) => {
+            b.classList.remove('bg-teal-600', 'text-white', 'font-semibold')
+            b.classList.add('bg-slate-900', 'text-slate-300', 'font-medium')
+          })
+          btn.classList.remove('bg-slate-900', 'text-slate-300', 'font-medium')
+          btn.classList.add('bg-teal-600', 'text-white', 'font-semibold')
+
+          panels.forEach((panel) => {
+            panel.classList.toggle('active', panel.id === targetId)
+          })
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        })
+      })
+    </script>
+  </body>
+</html>

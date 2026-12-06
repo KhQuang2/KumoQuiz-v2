@@ -1,3 +1,10 @@
+import { sliceHtmlByVisibleRange } from '../utils/htmlSlice'
+
+export interface TextRange {
+  start: number
+  end: number
+}
+
 export interface ParsedLine {
   /** Văn bản nguồn chưa chuẩn hóa, dùng để nhận diện cấu trúc. */
   text: string
@@ -5,6 +12,7 @@ export interface ParsedLine {
   html: string
   imageIds: string[]
   isHighlighted?: boolean
+  highlightedRanges?: TextRange[]
   pageNumber?: number
 }
 
@@ -37,28 +45,6 @@ interface OptionPrefix {
   endIndex: number
 }
 
-interface HtmlTag {
-  name: string
-  openingTag: string
-}
-
-const VOID_HTML_TAGS = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-])
-
 function getOptionPrefix(text: string): OptionPrefix | undefined {
   const match = /^[ \t]*([A-Fa-f])[.)]/.exec(text)
   if (!match) return undefined
@@ -67,82 +53,6 @@ function getOptionPrefix(text: string): OptionPrefix | undefined {
     label: match[1].toUpperCase(),
     endIndex: match[0].length,
   }
-}
-
-function updateOpenTags(stack: HtmlTag[], tag: string): void {
-  const match = /^<\s*(\/?)\s*([a-z][\w:-]*)/i.exec(tag)
-  if (!match) return
-
-  const closing = match[1] === '/'
-  const name = match[2].toLowerCase()
-
-  if (closing) {
-    for (let index = stack.length - 1; index >= 0; index -= 1) {
-      if (stack[index].name === name) {
-        stack.length = index
-        return
-      }
-    }
-    return
-  }
-
-  if (VOID_HTML_TAGS.has(name) || /\/\s*>$/.test(tag)) return
-  stack.push({ name, openingTag: tag })
-}
-
-function sliceHtmlByVisibleRange(
-  html: string,
-  startIndex: number,
-  endIndex: number,
-): string {
-  if (endIndex <= startIndex) return ''
-
-  const tokens =
-    html.match(
-      /<!--[\s\S]*?-->|<\/?[^>]+>|&(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);|[\s\S]/gi,
-    ) ?? []
-  const openTags: HtmlTag[] = []
-  let visibleIndex = 0
-  let started = false
-  let result = ''
-
-  for (const token of tokens) {
-    if (token.startsWith('<')) {
-      if (visibleIndex < startIndex) {
-        updateOpenTags(openTags, token)
-        continue
-      }
-      if (visibleIndex >= endIndex) break
-
-      if (!started) {
-        result += openTags.map((tag) => tag.openingTag).join('')
-        started = true
-      }
-      result += token
-      updateOpenTags(openTags, token)
-      continue
-    }
-
-    if (visibleIndex >= startIndex && !started) {
-      result += openTags.map((tag) => tag.openingTag).join('')
-      started = true
-    }
-    if (visibleIndex >= startIndex && visibleIndex < endIndex) {
-      result += token
-    }
-
-    visibleIndex += 1
-    if (visibleIndex >= endIndex) break
-  }
-
-  if (started) {
-    result += openTags
-      .slice()
-      .reverse()
-      .map((tag) => `</${tag.name}>`)
-      .join('')
-  }
-  return result
 }
 
 function getSectionTitle(text: string): string | undefined {
@@ -227,7 +137,7 @@ function getInlineOptionMarkers(
     markerIndex: number
     contentStartIndex: number
   }> = []
-  const markerPattern = /[ \t]+([A-Fa-f])[.)](?=[ \t]|$)/g
+  const markerPattern = /[ \t]+([A-Fa-f])[.)](?=[ \t]+\S)/g
   markerPattern.lastIndex = startIndex
 
   let match: RegExpExecArray | null
