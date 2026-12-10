@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import { db } from '../db/kumoDb'
 import { getQuizById, saveQuizWithMedia } from '../db/quizRepo'
 import type { MediaAsset, Option, Quiz, Question } from '../types/quiz'
+import { stripAnswersFromQuiz } from './quizEditorHelpers'
 
 interface MediaManifestEntry {
   id: string
@@ -216,6 +217,7 @@ export async function exportQuizToZip(quizId: string): Promise<void> {
 export async function importQuizFromZip(
   file: File,
   overwrite = false,
+  keepAnswers = true,
 ): Promise<Quiz> {
   if (!file.name.toLowerCase().endsWith('.zip')) {
     throw new Error('Vui lòng chọn file sao lưu có định dạng .zip.')
@@ -370,6 +372,10 @@ export async function importQuizFromZip(
         })),
       })),
     }
+  }
+
+  if (!keepAnswers) {
+    importedQuiz = stripAnswersFromQuiz(importedQuiz)
   }
 
   await saveQuizWithMedia(importedQuiz, importedMedia)

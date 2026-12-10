@@ -5,7 +5,8 @@ import type { MediaAsset, Quiz } from '../types/quiz'
 import type { ParsedLine } from './lineClassifier'
 import { parseLinesToQuestions } from './stateMachineParser'
 import {
-  reconstructPageLines,
+  reconstructDocumentPages,
+  type PdfPageInput,
   type PdfTextItem,
 } from './pdfLayoutAnalyzer'
 
@@ -65,6 +66,7 @@ export async function parsePdfFile(
   const arrayBuffer = await file.arrayBuffer()
   const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer })
   const allLines: ParsedLine[] = []
+  const pages: PdfPageInput[] = []
   let totalPages = 0
 
   try {
@@ -78,26 +80,29 @@ export async function parsePdfFile(
         const viewport = page.getViewport({ scale: 1 })
         const textContent = await page.getTextContent()
         const pageTextItems = getPdfTextItems(textContent.items)
-        const pageLines = reconstructPageLines(
-          pageTextItems,
-          viewport.width,
-          viewport.height,
-        )
-
-        for (const text of pageLines) {
-          allLines.push({
-            text,
-            html: escapeHtml(text),
-            imageIds: [],
-            pageNumber: pageNum,
-          })
-        }
+        pages.push({
+          pageNumber: pageNum,
+          items: pageTextItems,
+          pageWidth: viewport.width,
+          pageHeight: viewport.height,
+        })
       } finally {
         page.cleanup()
       }
     }
   } finally {
     await loadingTask.destroy()
+  }
+
+  for (const reconstructedPage of reconstructDocumentPages(pages)) {
+    for (const text of reconstructedPage.lines) {
+      allLines.push({
+        text,
+        html: escapeHtml(text),
+        imageIds: [],
+        pageNumber: reconstructedPage.pageNumber,
+      })
+    }
   }
 
   const { questions, unparsedBlocks } = parseLinesToQuestions(allLines)

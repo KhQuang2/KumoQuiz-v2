@@ -189,10 +189,10 @@ export function QuizResultPage({
   return (
     <main className="min-h-screen bg-app-bg px-4 py-8 text-ink sm:px-6 sm:py-12">
       <div className="mx-auto max-w-5xl">
-        <header className="mb-6 flex items-center justify-between gap-4">
-          <div className="min-w-0">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-muted">Kết quả làm bài</p>
-            <h1 className="truncate text-xl font-semibold sm:text-2xl">
+            <h1 className="font-display mt-0.5 truncate text-xl font-bold sm:text-2xl">
               {quiz.title}
             </h1>
           </div>
@@ -201,7 +201,7 @@ export function QuizResultPage({
             <button
               type="button"
               onClick={onBackToHome}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
             >
               <ArrowLeft size={16} aria-hidden="true" />
               Về thư viện đề
@@ -215,14 +215,14 @@ export function QuizResultPage({
         >
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-5">
-              <div className="flex size-28 shrink-0 flex-col items-center justify-center rounded-3xl bg-accent/10 text-accent">
+              <div className="flex size-28 shrink-0 flex-col items-center justify-center rounded-3xl bg-accent-soft text-accent ring-1 ring-accent-border">
                 <span className="text-xs font-semibold tracking-wide uppercase">
                   Điểm
                 </span>
-                <span className="text-4xl font-bold leading-tight">
+                <span className="font-display text-4xl font-bold tabular-nums leading-tight">
                   {score.scoreOn10.toFixed(2)}
                 </span>
-                <span className="text-xs">/ 10</span>
+                <span className="text-xs tabular-nums">/ 10</span>
               </div>
               <div>
                 <p className="text-sm font-medium text-muted">
@@ -275,7 +275,7 @@ export function QuizResultPage({
               <button
                 type="button"
                 onClick={() => onRetryWrong(retryQuestionIds)}
-                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover"
               >
                 <RotateCcw size={16} aria-hidden="true" />
                 Làm lại các câu sai ({retryQuestionIds.length} câu)
@@ -303,13 +303,12 @@ export function QuizResultPage({
         <section aria-labelledby="answer-review-title">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-muted">Đối chiếu đáp án</p>
-              <h2 id="answer-review-title" className="mt-1 text-xl font-semibold">
+              <h2 id="answer-review-title" className="text-xl font-semibold">
                 Chi tiết từng câu
               </h2>
             </div>
             <div
-              className="inline-flex rounded-xl border border-line bg-surface p-1"
+              className="inline-flex flex-wrap rounded-xl border border-line bg-surface p-1"
               role="tablist"
               aria-label="Lọc câu hỏi"
             >
@@ -317,7 +316,7 @@ export function QuizResultPage({
                 [
                   ['all', 'Tất cả'],
                   ['wrong', 'Chỉ câu sai'],
-                  ['flagged', 'Câu đã gắn cờ (Flag)'],
+                  ['flagged', 'Đã gắn cờ'],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -328,7 +327,7 @@ export function QuizResultPage({
                   onClick={() => setFilter(value)}
                   className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
                     filter === value
-                      ? 'bg-accent text-white'
+                      ? 'bg-accent text-accent-ink'
                       : 'text-muted hover:text-ink'
                   }`}
                 >

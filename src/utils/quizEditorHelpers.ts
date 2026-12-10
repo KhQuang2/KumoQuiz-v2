@@ -1,4 +1,4 @@
-import type { Option, Question } from '../types/quiz'
+import type { Option, Question, Quiz } from '../types/quiz'
 
 const RECALCULATED_WARNING_PREFIXES = [
   'Thiếu nội dung câu hỏi',
@@ -7,13 +7,36 @@ const RECALCULATED_WARNING_PREFIXES = [
   'Có phương án bị rỗng',
   'Thiếu đáp án đúng',
   'Chưa có đáp án',
+  'Nhãn phương án bị trùng',
+  'Thứ tự nhãn phương án không liên tục',
 ]
 
 const LOCKED_OPTION_PHRASES =
-  /cả\s+a\s+(?:và|,)\s*b|tất\s+cả\s+các\s+phương\s+án|tất\s+cả\s+đều\s+đúng|phương\s+án\s+a\s+và\s+b/iu
+  /cả\s+[a-d](?:\s*(?:,|và)\s*[a-d])+|[a-d]\s+và\s+[a-d]\s+đều\s+(?:đúng|sai)|tất\s+cả\s+(?:các\s+)?(?:phương\s+án|đáp\s+án|ý|câu)\s+(?:trên\s+)?đều\s+(?:đúng|sai)|tất\s+cả\s+các\s+phương\s+án|tất\s+cả\s+đều\s+đúng|phương\s+án\s+a\s+và\s+b|không\s+(?:có\s+)?(?:phương\s+án|đáp\s+án)\s+nào\s+đúng/iu
 
 function optionHasContent(option: Option): boolean {
   return option.rawText.trim().length > 0 || option.displayHtml.trim().length > 0
+}
+
+function getNormalizedOptionText(option: Option): string {
+  const source =
+    option.rawText.trim().length > 0
+      ? option.rawText
+      : option.displayHtml.replace(/<[^>]+>/g, ' ')
+  return source
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .trim()
+    .toLowerCase()
+}
+
+function isTrueFalseQuestion(options: Option[]): boolean {
+  if (options.length !== 2) return false
+  const texts = new Set(options.map(getNormalizedOptionText))
+  return (
+    (texts.has('đúng') && texts.has('sai')) ||
+    (texts.has('true') && texts.has('false'))
+  )
 }
 
 function nextOptionLabel(index: number): string {
@@ -48,6 +71,22 @@ export function recalculateQuestionMeta(question: Question): Question {
     question.correctOptionId !== null &&
     question.options.some((option) => option.id === question.correctOptionId)
 
+  const labels = question.options.map((option) =>
+    option.label.trim().toUpperCase(),
+  )
+  const labelCounts = new Map<string, number>()
+  for (const label of labels) {
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+  }
+  const duplicatedLabels: string[] = []
+  for (const [label, count] of labelCounts) {
+    if (count >= 2 && label.length > 0) {
+      duplicatedLabels.push(label)
+    }
+  }
+  const validTrueFalse =
+    isTrueFalseQuestion(question.options) && duplicatedLabels.length === 0
+
   if (!hasQuestionContent) {
     confidenceScore -= 20
     generatedWarnings.push('Thiếu nội dung câu hỏi')
@@ -58,7 +97,7 @@ export function recalculateQuestionMeta(question: Question): Question {
     generatedWarnings.push('Số phương án không hợp lệ (cần 2–6 phương án có nội dung)')
   }
 
-  if (question.options.length < 4) {
+  if (question.options.length < 4 && !validTrueFalse) {
     confidenceScore -= 15
     generatedWarnings.push('Ít hơn 4 phương án')
   }
@@ -66,6 +105,21 @@ export function recalculateQuestionMeta(question: Question): Question {
   if (emptyOptionCount > 0) {
     confidenceScore -= Math.min(30, emptyOptionCount * 10)
     generatedWarnings.push('Có phương án bị rỗng')
+  }
+
+  if (duplicatedLabels.length > 0) {
+    confidenceScore -= 25
+    generatedWarnings.push(
+      `Nhãn phương án bị trùng (${duplicatedLabels.join(', ')})`,
+    )
+  } else if (
+    labels.length > 0 &&
+    labels.some((label, index) => label !== nextOptionLabel(index))
+  ) {
+    confidenceScore -= 10
+    generatedWarnings.push(
+      `Thứ tự nhãn phương án không liên tục (${labels.join(', ')})`,
+    )
   }
 
   if (!hasCorrectOption) {
@@ -136,16 +190,22 @@ export function parseBulkAnswerKey(
     const question = questions[questionNumber - 1]
     if (!question) continue
 
-    const matchingOption = question.options.find(
+    const matchingOptions = question.options.filter(
       (option) => option.label.trim().toUpperCase() === answerLabel,
     )
-    if (!matchingOption) {
+    if (matchingOptions.length === 0) {
       errors.push(
         `Câu ${questionNumber} không có phương án ${answerLabel}.`,
       )
       continue
     }
-    optionIdByQuestionIndex.set(questionNumber, matchingOption.id)
+    if (matchingOptions.length > 1) {
+      errors.push(
+        `Câu ${questionNumber} có nhiều phương án cùng nhãn ${answerLabel}, cần kiểm tra thủ công.`,
+      )
+      continue
+    }
+    optionIdByQuestionIndex.set(questionNumber, matchingOptions[0].id)
   }
 
   const missingQuestionNumbers = questions
@@ -188,5 +248,21 @@ export function createNewOption(currentOptionsCount: number): Option {
     rawText: '',
     displayHtml: '',
     imageIds: [],
+  }
+}
+
+export function stripAnswersFromQuiz(quiz: Quiz): Quiz {
+  return {
+    ...quiz,
+    questions: quiz.questions.map((question) =>
+      recalculateQuestionMeta({
+        ...question,
+        correctOptionId: null,
+        options: question.options.map((option) => ({
+          ...option,
+          isAutoDetectedCorrect: false,
+        })),
+      }),
+    ),
   }
 }

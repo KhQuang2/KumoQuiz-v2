@@ -5,70 +5,87 @@
 @theme inline {
   --color-app-bg: var(--app-bg);
   --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
   --font-sans: "Be Vietnam Pro", sans-serif;
-  --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", sans-serif;
+  --font-display: "Be Vietnam Pro", "Plus Jakarta Sans", sans-serif;
 }
 
 :root {
   color-scheme: light;
   --app-bg: #F1F5F9;
   --surface: #FFFFFF;
+  --surface-subtle: #F8FAFC;
   --line: #E2E8F0;
   --ink: #0F172A;
   --muted: #475569;
-  --accent: #0284C7;
-  --accent-hover: #0369A1;
+  --accent: #0369A1;
+  --accent-hover: #075985;
+  --accent-ink: #FFFFFF;
   --accent-soft: #E0F2FE;
   --accent-border: #BAE6FD;
   --warm-amber: #B45309;
+  --placeholder: #64748B;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
     color-scheme: dark;
-    --app-bg: #161513;
-    --surface: #1F1E1B;
-    --line: #2E2C27;
-    --ink: #F5F5F4;
-    --muted: #A8A29E;
-    --accent: #818CF8;
-    --accent-hover: #6366F1;
-    --accent-soft: rgba(129, 140, 248, 0.14);
-    --accent-border: rgba(129, 140, 248, 0.32);
+    --app-bg: #0B1120;
+    --surface: #131C2E;
+    --surface-subtle: #1A253B;
+    --line: #27344E;
+    --ink: #F1F5F9;
+    --muted: #94A3B8;
+    --accent: #38BDF8;
+    --accent-hover: #7DD3FC;
+    --accent-ink: #082F49;
+    --accent-soft: rgba(56, 189, 248, 0.14);
+    --accent-border: rgba(56, 189, 248, 0.34);
     --warm-amber: #F59E0B;
+    --placeholder: #94A3B8;
   }
 }
 
 :root.dark {
   color-scheme: dark;
-  --app-bg: #161513;
-  --surface: #1F1E1B;
-  --line: #2E2C27;
-  --ink: #F5F5F4;
-  --muted: #A8A29E;
-  --accent: #818CF8;
-  --accent-hover: #6366F1;
-  --accent-soft: rgba(129, 140, 248, 0.14);
-  --accent-border: rgba(129, 140, 248, 0.32);
+  --app-bg: #0B1120;
+  --surface: #131C2E;
+  --surface-subtle: #1A253B;
+  --line: #27344E;
+  --ink: #F1F5F9;
+  --muted: #94A3B8;
+  --accent: #38BDF8;
+  --accent-hover: #7DD3FC;
+  --accent-ink: #082F49;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.34);
   --warm-amber: #F59E0B;
+  --placeholder: #94A3B8;
 }
 
 :root.light {
   color-scheme: light;
   --app-bg: #F1F5F9;
   --surface: #FFFFFF;
+  --surface-subtle: #F8FAFC;
   --line: #E2E8F0;
   --ink: #0F172A;
   --muted: #475569;
-  --accent: #0284C7;
-  --accent-hover: #0369A1;
+  --accent: #0369A1;
+  --accent-hover: #075985;
+  --accent-ink: #FFFFFF;
   --accent-soft: #E0F2FE;
   --accent-border: #BAE6FD;
   --warm-amber: #B45309;
+  --placeholder: #64748B;
 }
 
 * {
@@ -85,8 +102,43 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background-color: var(--accent-soft);
+  color: var(--ink);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Custom scrollbar đồng bộ palette */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
 .font-display {
-  font-family: "Plus Jakarta Sans", "Be Vietnam Pro", sans-serif;
+  font-family: "Be Vietnam Pro", "Plus Jakarta Sans", sans-serif;
 }
 
 button {

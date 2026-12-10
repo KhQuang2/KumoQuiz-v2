@@ -49,6 +49,19 @@ interface QuestionDraftState {
   value: QuestionDraft
 }
 
+const EMPTY_MEDIA_ASSETS: MediaAsset[] = []
+
+const SUPPORTS_FIELD_SIZING =
+  typeof CSS !== 'undefined' &&
+  typeof CSS.supports === 'function' &&
+  CSS.supports('field-sizing', 'content')
+
+function resizeTextareaIfNeeded(textarea: HTMLTextAreaElement | null): void {
+  if (!textarea || SUPPORTS_FIELD_SIZING) return
+  textarea.style.height = 'auto'
+  textarea.style.height = `${textarea.scrollHeight}px`
+}
+
 function createQuestionDraft(question: Question): QuestionDraft {
   return {
     section: question.section ?? '',
@@ -216,36 +229,36 @@ function QuestionEditorCardComponent({
   )
   const draftRef = useRef(draft)
   const questionRef = useRef(question)
+  const onChangeRef = useRef(onChange)
   const draftDirty = useRef(false)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const relatedMediaAssets = useMemo(
-    () =>
-      getQuestionImageIds(question)
-        .map((imageId) => mediaMap[imageId])
-        .filter(
-          (asset): asset is MediaAsset =>
-            asset !== undefined && asset.mimeType.startsWith('image/'),
-        ),
-    [mediaMap, question],
-  )
+  const relatedMediaAssets = useMemo(() => {
+    const ids = getQuestionImageIds(question)
+    if (ids.length === 0) return EMPTY_MEDIA_ASSETS
+    const filtered = ids
+      .map((imageId) => mediaMap[imageId])
+      .filter(
+        (asset): asset is MediaAsset =>
+          asset !== undefined && asset.mimeType.startsWith('image/'),
+      )
+    return filtered.length > 0 ? filtered : EMPTY_MEDIA_ASSETS
+  }, [mediaMap, question])
   const mediaUrls = useMediaUrls(relatedMediaAssets)
   const hasCorrectAnswer =
     question.correctOptionId !== null &&
     question.options.some((option) => option.id === question.correctOptionId)
 
-  const attachedImageIds = getQuestionImageIds(question).filter((imageId) => {
-    const asset = mediaMap[imageId]
-    return !asset || asset.mimeType.startsWith('image/')
-  })
-
-  useEffect(() => {
-    const textarea = questionContent.current
-    if (!textarea) return
-    textarea.style.height = 'auto'
-    textarea.style.height = `${textarea.scrollHeight}px`
-  }, [draft.displayHtml])
+  const attachedImageIds = useMemo(() => {
+    const ids = getQuestionImageIds(question)
+    if (ids.length === 0) return []
+    return ids.filter((imageId) => {
+      const asset = mediaMap[imageId]
+      return !asset || asset.mimeType.startsWith('image/')
+    })
+  }, [mediaMap, question])
 
   useLayoutEffect(() => {
+    onChangeRef.current = onChange
     questionRef.current = question
     if (draftState.question !== question) {
       if (debounceTimer.current !== null) {
@@ -255,12 +268,21 @@ function QuestionEditorCardComponent({
       draftRef.current = draft
       draftDirty.current = false
     }
-  }, [draft, draftState.question, question])
+  }, [draft, draftState.question, onChange, question])
 
   useEffect(
     () => () => {
       if (debounceTimer.current !== null) {
         clearTimeout(debounceTimer.current)
+        debounceTimer.current = null
+      }
+      if (draftDirty.current) {
+        draftDirty.current = false
+        const currentQuestion = questionRef.current
+        const updatedQuestion = applyDraft(currentQuestion, draftRef.current)
+        if (!equalQuestions(currentQuestion, updatedQuestion)) {
+          onChangeRef.current(updatedQuestion)
+        }
       }
     },
     [],
@@ -587,16 +609,18 @@ function QuestionEditorCardComponent({
           ref={questionContent}
           id={`question-content-${question.id}`}
           value={draft.displayHtml}
-          onChange={(event) =>
+          onFocus={(event) => resizeTextareaIfNeeded(event.currentTarget)}
+          onChange={(event) => {
+            resizeTextareaIfNeeded(event.currentTarget)
             updateDraft((currentDraft) => ({
               ...currentDraft,
               displayHtml: event.target.value,
             }))
-          }
+          }}
           onBlur={commitDraft}
           rows={3}
           spellCheck={false}
-          className="min-h-24 w-full resize-y rounded-2xl border border-line bg-app-bg px-4 py-3 text-sm leading-6 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
+          className="min-h-24 w-full resize-y [field-sizing:content] rounded-2xl border border-line bg-app-bg px-4 py-3 text-sm leading-6 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
         />
         {showPreview && (
           <div className="mt-3 rounded-2xl border border-line bg-app-bg/70 p-4">
@@ -698,7 +722,9 @@ function QuestionEditorCardComponent({
                   value={
                     draft.optionDisplayHtml[option.id] ?? option.displayHtml
                   }
-                  onChange={(event) =>
+                  onFocus={(event) => resizeTextareaIfNeeded(event.currentTarget)}
+                  onChange={(event) => {
+                    resizeTextareaIfNeeded(event.currentTarget)
                     updateDraft((currentDraft) => ({
                       ...currentDraft,
                       optionDisplayHtml: {
@@ -706,13 +732,13 @@ function QuestionEditorCardComponent({
                         [option.id]: event.target.value,
                       },
                     }))
-                  }
+                  }}
                   onBlur={commitDraft}
                   rows={2}
                   spellCheck={false}
                   aria-label={`Nội dung phương án ${option.label}`}
                   placeholder={`Nội dung phương án ${option.label}`}
-                  className="min-h-12 min-w-0 flex-1 resize-y rounded-xl border border-line bg-app-bg px-3 py-2 text-sm leading-6 outline-none transition focus:border-accent"
+                  className="min-h-12 min-w-0 flex-1 resize-y [field-sizing:content] rounded-xl border border-line bg-app-bg px-3 py-2 text-sm leading-6 outline-none transition focus:border-accent"
                 />
                 <button
                   type="button"

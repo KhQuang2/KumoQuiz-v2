@@ -1,10 +1,13 @@
 import {
+  memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useTransition,
   type ReactNode,
 } from 'react'
 import {
@@ -43,6 +46,7 @@ import {
   loadAdminConfig,
   publishQuizToGithub,
 } from '../utils/githubPublish'
+import { matchesQuestionSearch } from '../utils/questionSearch'
 
 interface QuizReviewPageProps {
   quizId: string
@@ -58,6 +62,19 @@ interface QuestionCardActions {
   onFocus: () => void
   onDeleteQuestion: () => void
   onMergeUp: () => void
+}
+
+const QUESTION_BATCH_SIZE = 25
+
+function isQuestionNeedsReview(question: Question): boolean {
+  const hasAnswer =
+    question.correctOptionId !== null &&
+    question.options.some((option) => option.id === question.correctOptionId)
+  return (
+    !hasAnswer ||
+    question.confidenceScore < 100 ||
+    question.parseWarnings.length > 0
+  )
 }
 
 function getErrorMessage(error: unknown): string {
@@ -121,7 +138,12 @@ export function QuizReviewPage({
   )
   const focusedQuestionIdRef = useRef(focusedQuestionId)
   const [filter, setFilter] = useState<ReviewFilter>('all')
+  const [isFilterPending, startFilterTransition] = useTransition()
   const [searchText, setSearchText] = useState('')
+  const deferredSearchText = useDeferredValue(searchText)
+  const [renderLimit, setRenderLimit] = useState(QUESTION_BATCH_SIZE)
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null)
+  const pendingScrollQuestionIdRef = useRef<string | null>(null)
   const [showUnparsed, setShowUnparsed] = useState(false)
   const [showAnswerDialog, setShowAnswerDialog] = useState(false)
   const [answerInput, setAnswerInput] = useState('')
@@ -133,6 +155,7 @@ export function QuizReviewPage({
   const [publishing, setPublishing] = useState(false)
   const [publishNotice, setPublishNotice] = useState<string | null>(null)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const [showAnswerGrid, setShowAnswerGrid] = useState(true)
   const adminConfig = useMemo(() => loadAdminConfig(), [])
   const cardElements = useRef<Record<string, HTMLDivElement | null>>({})
 
@@ -161,7 +184,7 @@ export function QuizReviewPage({
           setMediaMap({})
           setSourcePdfBlob(null)
           setIsPdfSplitOpen(false)
-          setError('Không tìm thấy bộ đề trong IndexedDB.')
+          setError('Không tìm thấy bộ đề trong bộ nhớ trình duyệt.')
           return
         }
 
@@ -210,7 +233,7 @@ export function QuizReviewPage({
     const revisionToSave = revision
     const timeout = window.setTimeout(() => {
       setSaveStatus('saving')
-      void saveQuizWithMedia(quiz, Object.values(mediaMap))
+      void saveQuizWithMedia(quiz)
         .then(() => {
           if (!active || revisionRef.current !== revisionToSave) return
           savedRevisionRef.current = revisionToSave
@@ -228,7 +251,7 @@ export function QuizReviewPage({
       active = false
       window.clearTimeout(timeout)
     }
-  }, [autoSaveEnabled, mediaMap, quiz, quizId, revision])
+  }, [autoSaveEnabled, quiz, quizId, revision])
 
   const markChanged = useCallback(() => {
     revisionRef.current += 1
@@ -241,73 +264,110 @@ export function QuizReviewPage({
     setHistory((previous) => [...previous, questions].slice(-30))
   }, [])
 
+  const originalIndexById = useMemo(() => {
+    if (!quiz) return new Map<string, number>()
+    return new Map(quiz.questions.map((question, index) => [question.id, index]))
+  }, [quiz])
+
   const visibleQuestions = useMemo(() => {
     if (!quiz) return []
-    const normalizedSearch = searchText.trim().toLocaleLowerCase('vi')
+    const trimmedSearch = deferredSearchText.trim()
 
-    return quiz.questions.filter((question) => {
+    return quiz.questions.filter((question, index) => {
       const hasAnswer =
         question.correctOptionId !== null &&
         question.options.some(
           (option) => option.id === question.correctOptionId,
         )
       if (filter === 'unanswered' && hasAnswer) return false
-      if (
-        filter === 'needs-review' &&
-        question.confidenceScore >= 100 &&
-        question.parseWarnings.length === 0
-      ) {
+      if (filter === 'needs-review' && !isQuestionNeedsReview(question)) {
         return false
       }
-      if (!normalizedSearch) return true
+      if (!trimmedSearch) return true
 
-      const searchableText = [
-        question.originalNumber ?? '',
-        question.section ?? '',
-        question.rawText,
-        question.displayHtml,
-        ...question.options.flatMap((option) => [
-          option.label,
-          option.rawText,
-          option.displayHtml,
-        ]),
-      ]
-        .join(' ')
-        .toLocaleLowerCase('vi')
-
-      return searchableText.includes(normalizedSearch)
+      return matchesQuestionSearch(question, trimmedSearch, index + 1)
     })
-  }, [filter, quiz, searchText])
+  }, [deferredSearchText, filter, quiz])
   const visibleQuestionsRef = useRef(visibleQuestions)
   useLayoutEffect(() => {
     visibleQuestionsRef.current = visibleQuestions
   }, [visibleQuestions])
 
-  const mediaAssets = useMemo(() => Object.values(mediaMap), [mediaMap])
-  const activeFocusedQuestionId = visibleQuestions.some(
-    (question) => question.id === focusedQuestionId,
+  const renderedQuestions = useMemo(
+    () => visibleQuestions.slice(0, renderLimit),
+    [renderLimit, visibleQuestions],
   )
-    ? focusedQuestionId
-    : (visibleQuestions[0]?.id ?? null)
-  const answeredCount =
-    quiz?.questions.filter(
-      (question) =>
+  const hasMoreQuestions = visibleQuestions.length > renderLimit
+
+  useEffect(() => {
+    if (!hasMoreQuestions) return
+    const sentinel = loadMoreSentinelRef.current
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRenderLimit((prev) =>
+            Math.min(visibleQuestionsRef.current.length, prev + QUESTION_BATCH_SIZE),
+          )
+        }
+      },
+      { rootMargin: '600px 0px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMoreQuestions, renderLimit, visibleQuestions.length])
+
+  const mediaAssets = useMemo(() => Object.values(mediaMap), [mediaMap])
+  const activeFocusedQuestionId = useMemo(
+    () =>
+      visibleQuestions.some((question) => question.id === focusedQuestionId)
+        ? focusedQuestionId
+        : (visibleQuestions[0]?.id ?? null),
+    [focusedQuestionId, visibleQuestions],
+  )
+  const { answeredCount, needsReviewCount } = useMemo(() => {
+    if (!quiz) return { answeredCount: 0, needsReviewCount: 0 }
+    let answered = 0
+    let needsReview = 0
+    for (const question of quiz.questions) {
+      if (
         question.correctOptionId !== null &&
         question.options.some(
           (option) => option.id === question.correctOptionId,
-        ),
-    ).length ?? 0
+        )
+      ) {
+        answered += 1
+      }
+      if (isQuestionNeedsReview(question)) {
+        needsReview += 1
+      }
+    }
+    return { answeredCount: answered, needsReviewCount: needsReview }
+  }, [quiz])
 
   useEffect(() => {
-    if (!activeFocusedQuestionId) return
+    const targetId = pendingScrollQuestionIdRef.current
+    if (!targetId) return
+
+    const element = cardElements.current[targetId]
+    if (!element) {
+      const targetIndex = visibleQuestions.findIndex((q) => q.id === targetId)
+      if (targetIndex >= 0 && targetIndex >= renderLimit) {
+        setRenderLimit(targetIndex + QUESTION_BATCH_SIZE)
+      }
+      return
+    }
+
+    pendingScrollQuestionIdRef.current = null
     const frame = window.requestAnimationFrame(() => {
-      cardElements.current[activeFocusedQuestionId]?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
+      element.scrollIntoView({
+        behavior: 'auto',
+        block: 'start',
       })
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [activeFocusedQuestionId])
+  }, [renderLimit, visibleQuestions])
 
   function updateQuizTitle(title: string): void {
     if (!quiz) return
@@ -432,12 +492,58 @@ export function QuizReviewPage({
     markChanged()
   }, [history, markChanged, quiz])
 
+  const navigateToQuestion = useCallback(
+    (questionId: string) => {
+      setFocusedQuestionId(questionId)
+      const element = cardElements.current[questionId]
+      if (element) {
+        pendingScrollQuestionIdRef.current = null
+        window.requestAnimationFrame(() => {
+          element.scrollIntoView({
+            behavior: 'auto',
+            block: 'start',
+          })
+        })
+        return
+      }
+
+      pendingScrollQuestionIdRef.current = questionId
+      const visibleIndex = visibleQuestionsRef.current.findIndex(
+        (question) => question.id === questionId,
+      )
+      if (visibleIndex >= 0) {
+        setRenderLimit((prev) =>
+          Math.max(prev, visibleIndex + QUESTION_BATCH_SIZE),
+        )
+        return
+      }
+
+      const fullIndex =
+        quizRef.current?.questions.findIndex(
+          (question) => question.id === questionId,
+        ) ?? -1
+      startFilterTransition(() => {
+        setFilter('all')
+        setSearchText('')
+        setRenderLimit(
+          fullIndex >= 0
+            ? Math.max(QUESTION_BATCH_SIZE, fullIndex + QUESTION_BATCH_SIZE)
+            : QUESTION_BATCH_SIZE,
+        )
+      })
+    },
+    [startFilterTransition],
+  )
+
   function addQuestion(rawText = ''): void {
     if (!quiz) return
     const question = createQuestion(quiz.questions.length, rawText)
     recordQuestionHistory(quiz.questions)
     setQuiz({ ...quiz, questions: [...quiz.questions, question] })
+    setFilter('all')
+    setSearchText('')
     setFocusedQuestionId(question.id)
+    pendingScrollQuestionIdRef.current = question.id
     markChanged()
   }
 
@@ -489,7 +595,10 @@ export function QuizReviewPage({
             orderIndex: index,
           })),
         })
+        setFilter('all')
+        setSearchText('')
         setFocusedQuestionId(question.id)
+        pendingScrollQuestionIdRef.current = question.id
         markChanged()
         setError(null)
       }
@@ -595,7 +704,10 @@ export function QuizReviewPage({
         (_, blockIndex) => blockIndex !== index,
       ),
     })
+    setFilter('all')
+    setSearchText('')
     setFocusedQuestionId(question.id)
+    pendingScrollQuestionIdRef.current = question.id
     markChanged()
   }
 
@@ -622,7 +734,7 @@ export function QuizReviewPage({
     setError(null)
     setPublishNotice(null)
     try {
-      await saveQuizWithMedia(quiz, mediaAssets)
+      await saveQuizWithMedia(quiz)
       savedRevisionRef.current = revisionRef.current
       setSaveStatus('saved')
       const result = await publishQuizToGithub(
@@ -645,7 +757,7 @@ export function QuizReviewPage({
     setStartingQuiz(true)
     setError(null)
     try {
-      await saveQuizWithMedia(quiz, mediaAssets)
+      await saveQuizWithMedia(quiz)
       savedRevisionRef.current = revisionRef.current
       setSaveStatus('saved')
       onStartQuiz(quiz.id)
@@ -660,7 +772,7 @@ export function QuizReviewPage({
   async function backToHome(): Promise<void> {
     if (quiz && revisionRef.current !== savedRevisionRef.current) {
       try {
-        await saveQuizWithMedia(quiz, mediaAssets)
+        await saveQuizWithMedia(quiz)
         savedRevisionRef.current = revisionRef.current
         setSaveStatus('saved')
         setError(null)
@@ -698,7 +810,7 @@ export function QuizReviewPage({
         event.preventDefault()
         const nextIndex = focusedIndex + (key === 'arrowdown' ? 1 : -1)
         const nextQuestion = visibleQuestions[nextIndex]
-        if (nextQuestion) setFocusedQuestionId(nextQuestion.id)
+        if (nextQuestion) navigateToQuestion(nextQuestion.id)
         return
       }
 
@@ -725,8 +837,9 @@ export function QuizReviewPage({
       })
       markChanged()
 
-      const nextQuestion = visibleQuestions[focusedIndex + 1]
-      if (nextQuestion) setFocusedQuestionId(nextQuestion.id)
+      const nextIndex = focusedIndex + 1
+      const nextQuestion = visibleQuestions[nextIndex]
+      if (nextQuestion) navigateToQuestion(nextQuestion.id)
     }
 
     window.addEventListener('keydown', handleKeyDown)
@@ -736,6 +849,7 @@ export function QuizReviewPage({
     focusedQuestionId,
     history,
     markChanged,
+    navigateToQuestion,
     quiz,
     recordQuestionHistory,
     undoLastQuestionChange,
@@ -769,7 +883,7 @@ export function QuizReviewPage({
     setSaveStatus('saving')
     setError(null)
     try {
-      await saveQuizWithMedia(quiz, mediaAssets)
+      await saveQuizWithMedia(quiz)
       savedRevisionRef.current = revisionRef.current
       setSaveStatus('saved')
       onBackToHome()
@@ -812,7 +926,7 @@ export function QuizReviewPage({
 
   return (
     <main className="min-h-screen bg-app-bg text-ink">
-      <header className="sticky top-0 z-10 border-b border-line bg-app-bg/95 px-4 py-3 shadow-sm backdrop-blur sm:px-6">
+      <header className="z-10 border-b border-line bg-app-bg/95 px-4 py-3 shadow-sm backdrop-blur lg:sticky lg:top-0 sm:px-6">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -868,7 +982,7 @@ export function QuizReviewPage({
               type="button"
               onClick={() => void saveAndExit()}
               disabled={saveStatus === 'saving'}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-50"
             >
               <Save size={14} aria-hidden="true" />
               Lưu & Thoát
@@ -970,7 +1084,7 @@ export function QuizReviewPage({
               <button
                 type="button"
                 onClick={() => addQuestion()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
               >
                 <Plus size={14} aria-hidden="true" />
                 Thêm câu hỏi mới
@@ -997,52 +1111,82 @@ export function QuizReviewPage({
                 [
                   ['all', 'Tất cả'],
                   ['unanswered', 'Chưa có đáp án'],
-                  ['needs-review', 'Cần kiểm tra'],
+                  ['needs-review', 'Cần rà soát'],
                 ] as const
               ).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
+                  onClick={() => {
+                    if (filter === value) return
+                    startFilterTransition(() => {
+                      setFilter(value)
+                      setRenderLimit(QUESTION_BATCH_SIZE)
+                    })
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     filter === value
-                      ? 'bg-accent text-white'
+                      ? 'bg-accent text-accent-ink'
                       : 'text-muted hover:text-ink'
                   }`}
                 >
                   {label}
                   {value === 'needs-review' && (
                     <span className="ml-1 opacity-80">
-                      (
-                      {
-                        quiz.questions.filter(
-                          (question) =>
-                            question.confidenceScore < 100 ||
-                            question.parseWarnings.length > 0,
-                        ).length
-                      }
-                      )
+                      ({needsReviewCount})
                     </span>
                   )}
                 </button>
               ))}
             </div>
-            <label className="relative block w-full sm:max-w-xs">
-              <Search
-                size={15}
-                aria-hidden="true"
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-              />
-              <input
-                type="search"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Tìm trong câu hỏi..."
-                aria-label="Tìm kiếm câu hỏi"
-                className="w-full rounded-xl border border-line bg-surface py-2 pl-9 pr-3 text-xs outline-none transition focus:border-accent"
-              />
-            </label>
+            <div className="flex w-full items-center gap-2 sm:max-w-sm">
+              <label className="relative block flex-1">
+                <Search
+                  size={15}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                />
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(event) => {
+                    setSearchText(event.target.value)
+                    setRenderLimit(QUESTION_BATCH_SIZE)
+                  }}
+                  placeholder="Tìm câu hỏi, đáp án, chương..."
+                  aria-label="Tìm kiếm câu hỏi"
+                  className="w-full rounded-xl border border-line bg-surface py-2 pl-9 pr-8 text-xs outline-none transition focus:border-accent"
+                />
+                {searchText.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchText('')
+                      setRenderLimit(QUESTION_BATCH_SIZE)
+                    }}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted hover:bg-app-bg hover:text-ink"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+              {(searchText.trim().length > 0 || filter !== 'all') && (
+                <span className="shrink-0 text-xs font-medium tabular-nums text-muted">
+                  {visibleQuestions.length} câu
+                </span>
+              )}
+              {hasMoreQuestions && (
+                <button
+                  type="button"
+                  onClick={() => setRenderLimit(visibleQuestions.length)}
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-accent-soft px-2.5 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent-soft/80"
+                >
+                  Hiện tất cả ({visibleQuestions.length})
+                </button>
+              )}
+            </div>
           </div>
 
           {error && (
@@ -1097,7 +1241,7 @@ export function QuizReviewPage({
                       <button
                         type="button"
                         onClick={() => addQuestionFromUnparsed(index)}
-                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
+                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
                       >
                         Tạo thành câu hỏi mới
                       </button>
@@ -1117,72 +1261,134 @@ export function QuizReviewPage({
           </section>
         )}
 
-        <div
-          className={
-            isPdfSplitOpen && sourcePdfBlob
-              ? 'grid h-[calc(100vh-18rem)] min-h-[24rem] grid-cols-1 grid-rows-2 gap-4 lg:grid-cols-2 lg:grid-rows-1'
-              : ''
-          }
-        >
-          {isPdfSplitOpen && sourcePdfBlob && (
-            <div className="relative min-h-0 overflow-hidden rounded-2xl [&>div]:!absolute [&>div]:!inset-0 [&>div]:!z-0 [&>div]:!bg-transparent [&>div]:!p-0 [&>div>section]:!h-full [&>div>section]:!max-w-none [&>div>section]:!rounded-none">
-              <PdfSnipViewer
-                pdfBlob={sourcePdfBlob}
-                hasFocusedQuestion={focusedQuestionId !== null}
-                onSnipComplete={handlePdfSnip}
-                onClose={() => setIsPdfSplitOpen(false)}
-              />
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <div className="min-w-0 flex-1">
+            <div
+              className={
+                isPdfSplitOpen && sourcePdfBlob
+                  ? 'grid h-[calc(100vh-18rem)] min-h-[24rem] grid-cols-1 grid-rows-2 gap-4 lg:grid-cols-2 lg:grid-rows-1'
+                  : ''
+              }
+            >
+              {isPdfSplitOpen && sourcePdfBlob && (
+                <div className="relative min-h-0 overflow-hidden rounded-2xl [&>div]:!absolute [&>div]:!inset-0 [&>div]:!z-0 [&>div]:!bg-transparent [&>div]:!p-0 [&>div>section]:!h-full [&>div>section]:!max-w-none [&>div>section]:!rounded-none">
+                  <PdfSnipViewer
+                    pdfBlob={sourcePdfBlob}
+                    hasFocusedQuestion={focusedQuestionId !== null}
+                    onSnipComplete={handlePdfSnip}
+                    onClose={() => setIsPdfSplitOpen(false)}
+                  />
+                </div>
+              )}
+              <div
+                className={
+                  isPdfSplitOpen && sourcePdfBlob
+                    ? 'min-h-0 overflow-y-auto pr-1'
+                    : ''
+                }
+              >
+                {visibleQuestions.length === 0 ? (
+                  <div className="rounded-3xl border border-dashed border-line bg-surface p-10 text-center">
+                    <p className="text-sm text-muted">
+                      {quiz.questions.length === 0
+                        ? 'Chưa có câu hỏi. Hãy thêm câu hỏi mới hoặc chuyển một đoạn văn bản chưa tách được.'
+                        : 'Không có câu hỏi phù hợp với bộ lọc hiện tại.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    className={`space-y-4 transition-opacity duration-150 ${
+                      isFilterPending ? 'opacity-70' : 'opacity-100'
+                    }`}
+                  >
+                    {renderedQuestions.map((question) => {
+                      const originalIndex =
+                        originalIndexById.get(question.id) ?? 0
+                      const actions = questionCardActions[question.id]
+                      return (
+                        <div
+                          key={question.id}
+                          id={`question-card-${question.id}`}
+                          className="scroll-mt-4 lg:scroll-mt-44"
+                          ref={(element) => {
+                            if (element) {
+                              cardElements.current[question.id] = element
+                            } else {
+                              delete cardElements.current[question.id]
+                            }
+                          }}
+                        >
+                          <QuestionEditorCard
+                            question={question}
+                            index={originalIndex + 1}
+                            isFocused={focusedQuestionId === question.id}
+                            mediaMap={mediaMap}
+                            onFocus={actions.onFocus}
+                            onChange={updateQuestion}
+                            onAddMedia={addMedia}
+                            onRemoveMedia={removeMedia}
+                            onDeleteQuestion={actions.onDeleteQuestion}
+                            canMergeUp={originalIndex > 0}
+                            onMergeUp={actions.onMergeUp}
+                          />
+                        </div>
+                      )
+                    })}
+                    {hasMoreQuestions && (
+                      <div
+                        ref={loadMoreSentinelRef}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-xs text-muted"
+                      >
+                        <span className="tabular-nums">
+                          Đang hiển thị {renderedQuestions.length} /{' '}
+                          {visibleQuestions.length} câu hỏi
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRenderLimit((prev) =>
+                                Math.min(
+                                  visibleQuestions.length,
+                                  prev + QUESTION_BATCH_SIZE,
+                                ),
+                              )
+                            }
+                            className="rounded-lg border border-line bg-surface-subtle px-3 py-1.5 font-medium text-ink transition hover:border-accent hover:text-accent"
+                          >
+                            Tải thêm{' '}
+                            {Math.min(
+                              QUESTION_BATCH_SIZE,
+                              visibleQuestions.length - renderedQuestions.length,
+                            )}{' '}
+                            câu
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenderLimit(visibleQuestions.length)}
+                            className="rounded-lg bg-accent-soft px-3 py-1.5 font-semibold text-accent transition hover:bg-accent-soft/80"
+                          >
+                            Hiển thị tất cả
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
-          <div
-            className={
-              isPdfSplitOpen && sourcePdfBlob
-                ? 'min-h-0 overflow-y-auto pr-1'
-                : ''
-            }
-          >
-            {visibleQuestions.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-line bg-surface p-10 text-center">
-                <p className="text-sm text-muted">
-                  {quiz.questions.length === 0
-                    ? 'Chưa có câu hỏi. Hãy thêm câu hỏi mới hoặc chuyển một đoạn văn bản chưa tách được.'
-                    : 'Không có câu hỏi phù hợp với bộ lọc hiện tại.'}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {visibleQuestions.map((question) => {
-                  const originalIndex = quiz.questions.findIndex(
-                    (item) => item.id === question.id,
-                  )
-                  const actions = questionCardActions[question.id]
-                  return (
-                    <div
-                      key={question.id}
-                      id={`question-card-${question.id}`}
-                      ref={(element) => {
-                        cardElements.current[question.id] = element
-                      }}
-                    >
-                      <QuestionEditorCard
-                        question={question}
-                        index={originalIndex + 1}
-                        isFocused={focusedQuestionId === question.id}
-                        mediaMap={mediaMap}
-                        onFocus={actions.onFocus}
-                        onChange={updateQuestion}
-                        onAddMedia={addMedia}
-                        onRemoveMedia={removeMedia}
-                        onDeleteQuestion={actions.onDeleteQuestion}
-                        canMergeUp={originalIndex > 0}
-                        onMergeUp={actions.onMergeUp}
-                      />
-                    </div>
-                  )
-                })}
-              </div>
-            )}
           </div>
+
+          {quiz.questions.length > 0 && (
+            <AnswerGridSidebar
+              questions={quiz.questions}
+              answeredCount={answeredCount}
+              activeFocusedQuestionId={activeFocusedQuestionId}
+              showAnswerGrid={showAnswerGrid}
+              onToggleGrid={() => setShowAnswerGrid((shown) => !shown)}
+              onSelectQuestion={navigateToQuestion}
+            />
+          )}
         </div>
       </div>
 
@@ -1251,7 +1457,7 @@ export function QuizReviewPage({
               <button
                 type="button"
                 onClick={applyAnswerKey}
-                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover"
               >
                 <ClipboardPaste size={15} aria-hidden="true" />
                 Áp dụng đáp án
@@ -1265,3 +1471,80 @@ export function QuizReviewPage({
 }
 
 export default QuizReviewPage
+
+const AnswerGridSidebar = memo(function AnswerGridSidebar({
+  questions,
+  answeredCount,
+  activeFocusedQuestionId,
+  showAnswerGrid,
+  onToggleGrid,
+  onSelectQuestion,
+}: {
+  questions: Question[]
+  answeredCount: number
+  activeFocusedQuestionId: string | null
+  showAnswerGrid: boolean
+  onToggleGrid: () => void
+  onSelectQuestion: (questionId: string) => void
+}) {
+  return (
+    <aside
+      aria-label="Bảng đáp án"
+      className="order-first w-full shrink-0 rounded-2xl border border-line bg-surface p-3 lg:sticky lg:top-44 lg:order-last lg:w-64 lg:max-h-[calc(100vh-12rem)] lg:overflow-y-auto"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onToggleGrid}
+          aria-expanded={showAnswerGrid}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink transition hover:text-accent"
+        >
+          <span>
+            Khung đáp án ({answeredCount}/{questions.length})
+          </span>
+          {showAnswerGrid ? (
+            <ChevronUp size={15} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+      {showAnswerGrid && (
+        <div className="mt-2.5 grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-4">
+          {questions.map((question, index) => {
+            const optionIndex = question.correctOptionId
+              ? question.options.findIndex(
+                  (option) => option.id === question.correctOptionId,
+                )
+              : -1
+            const answerLetter =
+              optionIndex >= 0 ? String.fromCharCode(65 + optionIndex) : ''
+            const label = `${index + 1}.${answerLetter}`
+            const isAnswered = optionIndex >= 0
+            const isFocused = activeFocusedQuestionId === question.id
+
+            return (
+              <button
+                key={question.id}
+                type="button"
+                onClick={() => onSelectQuestion(question.id)}
+                title={
+                  isAnswered
+                    ? `Câu ${index + 1}: Đáp án ${answerLetter}`
+                    : `Câu ${index + 1}: Chưa có đáp án`
+                }
+                className={`rounded-lg border px-1.5 py-1 text-center text-xs tabular-nums transition ${
+                  isAnswered
+                    ? 'border-accent/40 bg-accent-soft font-semibold text-accent hover:bg-accent-soft/80'
+                    : 'border-line bg-app-bg font-medium text-muted hover:border-accent/50 hover:text-ink'
+                } ${isFocused ? 'ring-2 ring-accent ring-offset-1 ring-offset-surface' : ''}`}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </aside>
+  )
+})

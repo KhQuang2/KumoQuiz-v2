@@ -2,8 +2,10 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { AlertTriangle, FileUp, Info, LoaderCircle } from 'lucide-react'
 import { saveQuizWithMedia } from '../db/quizRepo'
 import { parseDocxFile } from '../parsers/docxParser'
+import { stripAnswersFromQuiz } from '../utils/quizEditorHelpers'
 
 interface FileDropzoneProps {
+  keepAnswers?: boolean
   onQuizImported: (quizId: string) => void
 }
 
@@ -31,7 +33,10 @@ function getErrorMessage(error: unknown): string {
     : 'Đã xảy ra lỗi không xác định.'
 }
 
-export function FileDropzone({ onQuizImported }: FileDropzoneProps) {
+export function FileDropzone({
+  keepAnswers = true,
+  onQuizImported,
+}: FileDropzoneProps) {
   const processingFile = useRef(false)
   const [isDragging, setIsDragging] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
@@ -73,7 +78,8 @@ export function FileDropzone({ onQuizImported }: FileDropzoneProps) {
               }),
             )
           : await parseDocxFile(file)
-      const { quiz, mediaAssets } = result
+      const { quiz: parsedQuiz, mediaAssets } = result
+      const quiz = keepAnswers ? parsedQuiz : stripAnswersFromQuiz(parsedQuiz)
 
       await saveQuizWithMedia(quiz, mediaAssets)
 

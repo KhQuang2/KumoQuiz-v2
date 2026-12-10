@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +19,7 @@ import type {
 } from '../types/quiz'
 import { useMediaUrls } from '../hooks/useMediaUrls'
 import { clearDraftSession, saveDraftSession } from '../utils/draftSession'
+import { matchesQuestionSearch } from '../utils/questionSearch'
 import { sanitizeQuizHtml } from '../utils/sanitizeHtml'
 import {
   calculateScore,
@@ -204,18 +205,13 @@ export function QuizPlayerPage({
       ).length,
     [answers, sessionQuestions],
   )
+  const deferredSearchText = useDeferredValue(searchText)
   const searchResults = useMemo(() => {
-    const query = searchText.trim().toLocaleLowerCase('vi')
+    const query = deferredSearchText.trim()
     if (!query) return []
 
     return sessionQuestions.flatMap((question, index) => {
-      const searchableText = [
-        question.rawText,
-        ...question.options.map((option) => option.rawText),
-      ]
-        .join(' ')
-        .toLocaleLowerCase('vi')
-      if (!searchableText.includes(query)) return []
+      if (!matchesQuestionSearch(question, query, index + 1)) return []
 
       const snippet =
         question.rawText.trim() ||
@@ -229,7 +225,7 @@ export function QuizPlayerPage({
         },
       ]
     })
-  }, [searchText, sessionQuestions])
+  }, [deferredSearchText, sessionQuestions])
 
   useEffect(() => {
     if (startedAt.current === null) {
@@ -527,19 +523,21 @@ export function QuizPlayerPage({
   return (
     <main className="min-h-screen bg-app-bg px-4 py-6 text-ink sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[90rem]">
-        <header className="mb-6 flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-muted">
-              {config.mode === 'practice' ? 'Luyện tập' : 'Thi thử'}
-            </p>
-            <h1 className="truncate text-xl font-semibold sm:text-2xl">
+        <header className="mb-6 flex flex-col gap-3 border-b border-line pb-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
+                {config.mode === 'practice' ? 'Luyện tập' : 'Thi thử'}
+              </span>
+            </div>
+            <h1 className="font-display mt-1.5 truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
               {quiz.title}
             </h1>
           </div>
-          <div className="flex flex-wrap shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div
               title={`Tick vào để tự động qua câu mới sau ${autoAdvanceSeconds} giây`}
-              className="flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+              className="flex min-h-[40px] items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs sm:text-sm"
             >
               <button
                 type="button"
@@ -552,18 +550,18 @@ export function QuizPlayerPage({
                     return !prev
                   })
                 }}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
                   autoAdvance ? 'bg-accent' : 'bg-line'
                 }`}
               >
                 <span
-                  className={`inline-block size-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                    autoAdvance ? 'translate-x-6' : 'translate-x-1'
+                  className={`inline-block size-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                    autoAdvance ? 'translate-x-5.5' : 'translate-x-1'
                   }`}
                 />
               </button>
-              <span className="font-medium text-ink whitespace-nowrap">
-                Qua câu sau
+              <span className="whitespace-nowrap font-medium text-ink">
+                Tự chuyển câu
               </span>
               {autoAdvance && (
                 <label className="flex items-center gap-1 text-muted">
@@ -578,7 +576,7 @@ export function QuizPlayerPage({
                       setAutoAdvanceSeconds(Number.isFinite(val) ? val : 1)
                     }}
                     aria-label="Số giây tự động chuyển câu"
-                    className="w-14 rounded-md border border-line bg-app-bg px-1.5 py-0.5 text-center text-sm font-semibold text-ink outline-none focus:border-accent"
+                    className="w-12 rounded-md border border-line bg-app-bg px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-ink outline-none focus:border-accent sm:w-14 sm:text-sm"
                   />
                   <span>s</span>
                 </label>
@@ -588,7 +586,8 @@ export function QuizPlayerPage({
               type="button"
               onClick={() => setShowShortcuts((shown) => !shown)}
               aria-expanded={showShortcuts}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium text-muted transition hover:border-accent hover:text-accent"
+              aria-label="Phím tắt làm bài"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium text-muted transition hover:border-accent hover:text-accent"
             >
               <HelpCircle size={16} aria-hidden="true" />
               <span className="hidden sm:inline">Phím tắt</span>
@@ -597,7 +596,7 @@ export function QuizPlayerPage({
             <button
               type="button"
               onClick={onExit}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium transition hover:border-accent hover:text-accent"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium text-ink transition hover:border-accent hover:text-accent"
             >
               <X size={16} aria-hidden="true" />
               Thoát
@@ -621,7 +620,7 @@ export function QuizPlayerPage({
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
               <span><strong className="text-ink">A–F</strong> hoặc <strong className="text-ink">1–6</strong>: Chọn đáp án</span>
               <span><strong className="text-ink">← / →</strong>: Câu trước / tiếp</span>
-              <span><strong className="text-ink">F</strong>: Đánh dấu cờ</span>
+              <span><strong className="text-ink">F</strong>: Gắn cờ</span>
               <span><strong className="text-ink">Ctrl + K</strong>: Tìm câu hỏi</span>
             </div>
           </div>
@@ -664,9 +663,7 @@ export function QuizPlayerPage({
                       }`}
                     >
                       <Flag size={16} aria-hidden="true" />
-                      {currentQuestionIsFlagged
-                        ? 'Đã đánh dấu cờ'
-                        : 'Đánh dấu cờ (Flag)'}
+                      {currentQuestionIsFlagged ? 'Đã gắn cờ' : 'Gắn cờ'}
                     </button>
                   </div>
 
@@ -893,7 +890,7 @@ export function QuizPlayerPage({
                           : ', chưa làm'
                       }${
                         flaggedQuestionSet.has(question.id)
-                          ? ', đã đánh dấu cờ'
+                          ? ', đã gắn cờ'
                           : ''
                       }`}
                       aria-current={index === currentIndex ? 'step' : undefined}
@@ -919,7 +916,7 @@ export function QuizPlayerPage({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="size-3 rounded border border-amber-500 bg-surface" />
-                  Đang gắn cờ
+                  Đã gắn cờ
                 </div>
                 {config.mode === 'practice' && (
                   <div className="flex items-center gap-2">
@@ -935,7 +932,7 @@ export function QuizPlayerPage({
                 type="button"
                 onClick={() => void finishSession(true)}
                 disabled={saving || finished}
-                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {saving ? (
                   <LoaderCircle className="animate-spin" size={17} />

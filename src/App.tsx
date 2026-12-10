@@ -47,6 +47,7 @@ import {
   type DraftSession,
 } from './utils/draftSession'
 import { parseLinesToQuestions } from './parsers/stateMachineParser'
+import { stripAnswersFromQuiz } from './utils/quizEditorHelpers'
 import {
   prepareSessionQuestions,
   type QuizSessionConfig,
@@ -55,10 +56,6 @@ import {
 const PUBLIC_QUIZ_FILES = ['phap-luat.zip']
 const PUBLIC_QUIZ_STORAGE_KEY = 'kumo_imported_public_files'
 
-const FileDropzone = lazy(async () => {
-  const module = await import('./components/FileDropzone')
-  return { default: module.FileDropzone }
-})
 const QuizReviewPage = lazy(() => import('./pages/QuizReviewPage'))
 const QuizHistoryPage = lazy(() => import('./pages/QuizHistoryPage'))
 const QuizCatalogPage = lazy(() => import('./pages/QuizCatalogPage'))
@@ -430,17 +427,20 @@ function QuizDetailPanel({
         role="dialog"
       >
         <div className="mb-6 flex items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-muted">Xem trước bộ đề</p>
-            <h2 id="detail-title" className="mt-1 text-2xl font-semibold">
+          <div className="min-w-0 flex-1">
+            <h2
+              id="detail-title"
+              className="break-words text-2xl font-semibold"
+            >
               {details.quiz.title}
             </h2>
+            <p className="mt-1 text-sm text-muted">Xem trước nội dung bộ đề</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng chi tiết"
-            className="rounded-xl p-2 text-muted transition hover:bg-app-bg hover:text-ink"
+            className="shrink-0 rounded-xl p-2 text-muted transition hover:bg-app-bg hover:text-ink"
           >
             <X size={20} aria-hidden="true" />
           </button>
@@ -548,6 +548,12 @@ function App() {
   const [busyAction, setBusyAction] = useState<string | null>(() =>
     hasPendingStartupImport() ? 'import' : null,
   )
+  const isBusy = busyAction !== null
+  const [keepImportedAnswers, setKeepImportedAnswers] = useState(true)
+  const [pdfProgress, setPdfProgress] = useState<{
+    currentPage: number
+    totalPages: number
+  } | null>(null)
   const [persistStatus, setPersistStatus] = useState<PersistStatus>('checking')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -561,7 +567,7 @@ function App() {
 
   async function handleImportByCode(codeToLoad?: string): Promise<void> {
     const targetCode = (codeToLoad ?? shareCodeInput).trim()
-    if (!targetCode || isBusy) return
+    if (!targetCode || busyAction !== null) return
     setBusyAction('code')
     setError(null)
     try {
@@ -575,16 +581,6 @@ function App() {
       setBusyAction(null)
     }
   }
-
-  useEffect(() => {
-    const codeParam = new URLSearchParams(window.location.search).get('code')
-    if (!codeParam) return
-    const cleanUrl = new URL(window.location.href)
-    cleanUrl.searchParams.delete('code')
-    window.history.replaceState({}, '', cleanUrl.toString())
-    void handleImportByCode(codeParam)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   useEffect(() => {
     if (!openMenuQuizId) return
@@ -680,6 +676,40 @@ function App() {
   }, [followsSystem, theme])
 
   useEffect(() => {
+    const codeParam = new URLSearchParams(window.location.search).get('code')
+    if (!codeParam) return
+    const cleanUrl = new URL(window.location.href)
+    cleanUrl.searchParams.delete('code')
+    window.history.replaceState({}, '', cleanUrl.toString())
+
+    let active = true
+    const run = async () => {
+      setBusyAction('code')
+      setError(null)
+      try {
+        const imported = await downloadQuizByShareCode(codeParam)
+        if (!active) return
+        await refreshQuizzes()
+        setDetails(undefined)
+        setReviewQuizId(imported.id)
+        setScreen('review')
+        setNotice(
+          `Đã tải bộ đề “${imported.title}” bằng mã ${codeParam.trim().toUpperCase()}.`,
+        )
+      } catch (cause) {
+        if (active) setError(getErrorMessage(cause))
+      } finally {
+        if (active) setBusyAction(null)
+      }
+    }
+    void run()
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
     if (!startupNotice) return
     const timeoutId = window.setTimeout(() => setStartupNotice(null), 3000)
     return () => window.clearTimeout(timeoutId)
@@ -738,7 +768,9 @@ function App() {
           setReviewQuizId(null)
           const activeQuiz = await getQuizById(result.importedQuizId)
           if (!activeQuiz) {
-            throw new Error('Bộ đề vừa nhập không còn tồn tại trong IndexedDB.')
+            throw new Error(
+              'Bộ đề vừa nhập không còn tồn tại trong bộ nhớ trình duyệt.',
+            )
           }
           if (!active) return
           beginPreparedSession(activeQuiz.quiz, activeQuiz.media, {
@@ -772,7 +804,6 @@ function App() {
     }
   }, [])
 
-  const isBusy = busyAction !== null
   const sections = useMemo(
     () =>
       configQuiz
@@ -949,7 +980,7 @@ function App() {
       }))
       const { questions, unparsedBlocks } = parseLinesToQuestions(lines)
       const now = Date.now()
-      const quiz: Quiz = {
+      const parsedQuiz: Quiz = {
         id: crypto.randomUUID(),
         title: pasteTitle.trim() || 'Đề dán từ văn bản',
         sourceFileName: 'paste-text',
@@ -959,6 +990,9 @@ function App() {
         questions,
         unparsedBlocks,
       }
+      const quiz = keepImportedAnswers
+        ? parsedQuiz
+        : stripAnswersFromQuiz(parsedQuiz)
       await saveQuizWithMedia(quiz, [])
       await refreshQuizzes()
       setShowPasteModal(false)
@@ -966,6 +1000,11 @@ function App() {
       setPasteContent('')
       setReviewQuizId(quiz.id)
       setScreen('review')
+      if (!keepImportedAnswers) {
+        setNotice(
+          `Đã tạo bộ đề “${quiz.title}” (chỉ giữ câu hỏi & phương án, đã bỏ đáp án).`,
+        )
+      }
     })
   }
 
@@ -1020,7 +1059,9 @@ function App() {
   async function handleReviewStart(quizId: string): Promise<void> {
     await runAction(`review-start-${quizId}`, async () => {
       const result = await getQuizById(quizId)
-      if (!result) throw new Error('Bộ đề không còn tồn tại trong IndexedDB.')
+      if (!result) {
+        throw new Error('Bộ đề không còn tồn tại trong bộ nhớ trình duyệt.')
+      }
       setReviewQuizId(null)
       setScreen('home')
       openSessionConfig(result.quiz)
@@ -1049,7 +1090,9 @@ function App() {
       }
 
       const result = await getQuizById(requestedQuiz.id)
-      if (!result) throw new Error('Bộ đề không còn tồn tại trong IndexedDB.')
+      if (!result) {
+        throw new Error('Bộ đề không còn tồn tại trong bộ nhớ trình duyệt.')
+      }
 
       const config: QuizSessionConfig = {
         mode: sessionMode,
@@ -1136,15 +1179,106 @@ function App() {
     await runAction('seed', async () => {
       await saveQuizWithMedia(MOCK_QUIZ, [sampleImage])
       await refreshQuizzes()
-      setNotice('Đã lưu bộ đề mẫu và ảnh minh họa vào IndexedDB.')
+      setNotice('Đã lưu bộ đề mẫu và ảnh minh họa vào thư viện.')
     })
   }
 
   async function handleImport(file: File): Promise<void> {
     await runAction('import', async () => {
-      const importedQuiz = await importQuizFromZip(file)
+      const importedQuiz = await importQuizFromZip(
+        file,
+        false,
+        keepImportedAnswers,
+      )
       await refreshQuizzes()
-      setNotice(`Đã nhập bộ đề “${importedQuiz.title}”.`)
+      setNotice(
+        keepImportedAnswers
+          ? `Đã nhập bộ đề “${importedQuiz.title}”.`
+          : `Đã nhập bộ đề “${importedQuiz.title}” (đã bỏ qua đáp án sẵn có).`,
+      )
+    })
+  }
+
+  async function handleDocumentUpload(file: File): Promise<void> {
+    const extension = file.name.split('.').pop()?.toLowerCase()
+    if (extension === 'zip') {
+      await handleImport(file)
+      return
+    }
+    if (extension === 'doc') {
+      setError(
+        'Định dạng .doc cũ chưa được hỗ trợ trực tiếp. Vui lòng mở file bằng Word, nhấn F12 (Save As) và chọn định dạng Word Document (.docx), sau đó tải lên lại.',
+      )
+      return
+    }
+    if (extension !== 'docx' && extension !== 'pdf') {
+      setError(
+        'Định dạng file chưa được hỗ trợ. Vui lòng chọn file .DOCX, .PDF hoặc .ZIP.',
+      )
+      return
+    }
+
+    await runAction('import', async () => {
+      setPdfProgress(null)
+      try {
+        const result =
+          extension === 'pdf'
+            ? await import('./parsers/pdfParser').then(({ parsePdfFile }) =>
+                parsePdfFile(file, (currentPage, totalPages) => {
+                  setPdfProgress({ currentPage, totalPages })
+                }),
+              )
+            : await import('./parsers/docxParser').then(({ parseDocxFile }) =>
+                parseDocxFile(file),
+              )
+
+        const quiz = keepImportedAnswers
+          ? result.quiz
+          : stripAnswersFromQuiz(result.quiz)
+        await saveQuizWithMedia(quiz, result.mediaAssets)
+
+        if ('isLikelyScanned' in result && result.isLikelyScanned) {
+          window.alert(
+            'PDF này có vẻ là bản scan không có lớp văn bản nên không thể tách câu hỏi tự động. Bộ đề và file PDF gốc đã được lưu; có thể cần cắt ảnh câu hỏi và bổ sung nội dung thủ công.',
+          )
+        }
+
+        await handleQuizImported(quiz.id)
+        if (!keepImportedAnswers) {
+          setNotice(
+            `Đã tải lên “${quiz.title}” (chỉ giữ câu hỏi & phương án, đã bỏ đáp án).`,
+          )
+        }
+      } catch (cause) {
+        if (
+          typeof cause === 'object' &&
+          cause !== null &&
+          'name' in cause &&
+          cause.name === 'PasswordException'
+        ) {
+          throw new Error(
+            'PDF này được bảo vệ bằng mật khẩu. Hãy mở khóa file rồi tải lên lại.',
+            { cause },
+          )
+        }
+        if (
+          typeof cause === 'object' &&
+          cause !== null &&
+          'name' in cause &&
+          cause.name === 'InvalidPDFException'
+        ) {
+          throw new Error(
+            'File PDF không hợp lệ hoặc bị hỏng. Vui lòng kiểm tra lại file.',
+            { cause },
+          )
+        }
+        throw new Error(
+          `Không thể phân tích hoặc lưu file .${extension.toUpperCase()}: ${getErrorMessage(cause)}`,
+          { cause },
+        )
+      } finally {
+        setPdfProgress(null)
+      }
     })
   }
 
@@ -1183,7 +1317,9 @@ function App() {
 
     await runAction(`details-${quiz.id}`, async () => {
       const result = await getQuizById(quiz.id)
-      if (!result) throw new Error('Bộ đề không còn tồn tại trong IndexedDB.')
+      if (!result) {
+        throw new Error('Bộ đề không còn tồn tại trong bộ nhớ trình duyệt.')
+      }
       setDetails(result)
     })
   }
@@ -1191,7 +1327,7 @@ function App() {
   const persistLabel = {
     checking: 'Đang kiểm tra lưu trữ',
     granted: 'Lưu trữ được bảo vệ',
-    'not-granted': 'Lưu trữ theo mặc định trình duyệt',
+    'not-granted': 'Lưu trữ tạm thời (trình duyệt)',
     error: 'Không thể xác nhận lưu trữ',
   }[persistStatus]
 
@@ -1221,6 +1357,7 @@ function App() {
           quiz.questions.filter(
             (question) =>
               question.correctOptionId === null ||
+              question.confidenceScore < 100 ||
               question.parseWarnings.length > 0,
           ).length,
         0,
@@ -1238,7 +1375,7 @@ function App() {
         <Suspense
           fallback={
             <p className="mx-auto mt-8 max-w-5xl px-4 text-sm text-muted">
-              Đang mở màn hình kiểm duyệt...
+              Đang mở trình chỉnh sửa đề...
             </p>
           }
         >
@@ -1393,41 +1530,46 @@ function App() {
             <div className="lg:hidden">{themeControl}</div>
           </div>
 
-          <nav className="mt-5 flex gap-2 overflow-x-auto pb-1 lg:mt-7 lg:flex-col lg:gap-2 lg:overflow-visible lg:pb-0">
+          <nav
+            aria-label="Điều hướng chính"
+            className="mt-5 flex flex-wrap gap-2 lg:mt-7 lg:flex-col lg:gap-2"
+          >
             <a
               href="#library-section"
-              className="flex shrink-0 items-center gap-3 rounded-xl bg-[#E0F2FE] px-4 py-3 text-sm font-semibold text-[#0369A1] dark:bg-sky-950/60 dark:text-sky-300"
+              className="flex min-h-[42px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-accent-soft px-3 py-2.5 text-xs font-semibold text-accent transition sm:text-sm lg:flex-none lg:justify-start lg:gap-3 lg:px-4 lg:py-3"
             >
-              <LayoutGrid size={18} aria-hidden="true" />
-              Tổng Quan
+              <LayoutGrid size={17} className="shrink-0" aria-hidden="true" />
+              <span>Thư viện đề</span>
             </a>
             <button
               type="button"
               onClick={() => setScreen('history')}
-              className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-[#F5F8FA] px-4 py-3 text-left text-sm font-medium text-muted transition hover:text-ink dark:bg-app-bg"
+              className="flex min-h-[42px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-surface-subtle px-3 py-2.5 text-left text-xs font-medium text-muted transition hover:bg-accent-soft/50 hover:text-ink sm:text-sm lg:flex-none lg:justify-between lg:gap-3 lg:px-4 lg:py-3"
             >
-              <span className="inline-flex items-center gap-3">
-                <History size={18} aria-hidden="true" />
-                Lịch sử làm bài
+              <span className="inline-flex items-center gap-2 lg:gap-3">
+                <History size={17} className="shrink-0" aria-hidden="true" />
+                <span>
+                  Lịch sử<span className="hidden lg:inline"> làm bài</span>
+                </span>
               </span>
-              <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">
+              <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-xs font-semibold tabular-nums text-ink ring-1 ring-line">
                 {attemptStats.count}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setScreen('catalog')}
-              className="flex shrink-0 items-center gap-3 rounded-xl bg-[#F5F8FA] px-4 py-3 text-left text-sm font-medium text-muted transition hover:text-ink dark:bg-app-bg"
+              className="flex min-h-[42px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-surface-subtle px-3 py-2.5 text-left text-xs font-medium text-muted transition hover:bg-accent-soft/50 hover:text-ink sm:text-sm lg:flex-none lg:justify-start lg:gap-3 lg:px-4 lg:py-3"
             >
-              <Share2 size={18} aria-hidden="true" />
-              Cài đặt
+              <Share2 size={17} className="shrink-0" aria-hidden="true" />
+              <span>Cài đặt</span>
             </button>
           </nav>
 
-          <div className="mt-7 hidden rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/40 p-5 dark:border-sky-800/50 dark:bg-sky-950/20 lg:block">
-            <p className="text-sm font-bold text-ink">Tạo / Tải đề mới</p>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              Hỗ trợ .DOCX, .PDF 1–2 cột, .ZIP hoặc tạo đề trống.
+          <div className="mt-7 hidden rounded-2xl border border-accent-border bg-accent-soft/45 p-5 lg:block">
+            <p className="text-sm font-bold text-ink">Dán văn bản tạo đề</p>
+            <p className="mt-1 text-pretty text-xs leading-5 text-muted">
+              Dán danh sách câu hỏi thô để tách tự động chỉ trong vài giây.
             </p>
             <button
               type="button"
@@ -1436,10 +1578,10 @@ function App() {
                 setPasteContent('')
                 setShowPasteModal(true)
               }}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0284C7] py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0369A1] dark:bg-sky-500 dark:text-[#0F172A] dark:hover:bg-sky-400"
+              className="mt-4 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover"
             >
               <Plus size={18} aria-hidden="true" />
-              Tạo / Tải đề mới
+              Dán văn bản tạo đề
             </button>
           </div>
         </aside>
@@ -1459,23 +1601,23 @@ function App() {
 
           {draftSession && (
             <div
-              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3.5 text-sm shadow-xs"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-border bg-accent-soft/60 px-4 py-3.5 text-sm shadow-xs"
               role="status"
             >
-              <div>
-                <p className="font-semibold text-ink">
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold text-ink">
                   Bạn có bài làm đang dở: {draftSession.quizTitle}
                 </p>
-                <p className="text-xs text-muted">
+                <p className="mt-0.5 text-xs tabular-nums text-muted">
                   Đã trả lời {Object.keys(draftSession.answers).length}/
                   {draftSession.sessionQuestionIds.length} câu
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex shrink-0 gap-2">
                 <button
                   type="button"
                   onClick={() => void handleResumeDraft()}
-                  className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                  className="min-h-[38px] rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
                 >
                   Làm tiếp
                 </button>
@@ -1485,7 +1627,7 @@ function App() {
                     clearDraftSession()
                     setDraftSession(null)
                   }}
-                  className="rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-muted transition hover:text-ink"
+                  className="min-h-[38px] rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-muted transition hover:text-ink"
                 >
                   Bỏ qua
                 </button>
@@ -1493,31 +1635,34 @@ function App() {
             </div>
           )}
 
-          <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0284C7] dark:text-sky-400 sm:text-4xl">
-                Xin chào
+              <h1 className="font-display text-3xl font-extrabold tracking-tight text-accent sm:text-4xl">
+                Thư viện đề
               </h1>
+              <p className="mt-1 text-sm text-muted">
+                Ôn tập và quản lý bộ đề offline trên trình duyệt.
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void handleSeedQuiz()}
                 disabled={isBusy}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-muted transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-muted transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busyAction === 'seed' ? (
                   <LoaderCircle className="animate-spin" size={14} />
                 ) : (
                   <BookOpen size={14} aria-hidden="true" />
                 )}
-                Dùng thử bộ đề mẫu
+                Nạp đề mẫu
               </button>
               {deferredPrompt && (
                 <button
                   type="button"
                   onClick={() => void installApp()}
-                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition hover:border-accent/50 hover:bg-accent/15"
+                  className="inline-flex min-h-[38px] items-center gap-2 whitespace-nowrap rounded-xl border border-accent-border bg-accent-soft px-3 py-2 text-xs font-semibold text-accent transition hover:bg-accent-soft/80"
                 >
                   <Download size={15} aria-hidden="true" />
                   Cài đặt ra Desktop
@@ -1537,14 +1682,14 @@ function App() {
           >
             <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
               <p className="text-xs font-medium text-muted">Bộ đề đã lưu</p>
-              <p className="font-display mt-2 text-3xl font-bold text-ink">
+              <p className="font-display mt-2 text-3xl font-bold tabular-nums text-ink">
                 {quizzes.length}
               </p>
               <p className="mt-1 text-xs text-muted">Lưu trữ offline</p>
             </div>
             <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
               <p className="text-xs font-medium text-muted">Điểm trung bình</p>
-              <p className="font-display mt-2 text-3xl font-bold text-accent">
+              <p className="font-display mt-2 text-3xl font-bold tabular-nums text-accent">
                 {attemptStats.averageScore !== null
                   ? attemptStats.averageScore.toFixed(2)
                   : '—'}
@@ -1552,20 +1697,20 @@ function App() {
                   <span className="text-sm font-normal text-muted"> / 10</span>
                 )}
               </p>
-              <p className="mt-1 text-xs text-muted">
+              <p className="mt-1 text-xs tabular-nums text-muted">
                 Qua {attemptStats.count} lượt làm bài
               </p>
             </div>
             <div
               className={`flex items-center justify-between gap-3 rounded-2xl border p-5 shadow-xs ${
                 needsReviewCount > 0
-                  ? 'border-[#FDE68A] bg-[#FFFBEB]/60 dark:border-amber-700/60 dark:bg-amber-950/20'
+                  ? 'border-amber-300 bg-amber-50/70 dark:border-amber-700/60 dark:bg-amber-950/25'
                   : 'border-line bg-surface'
               }`}
             >
               <div>
-                <p className="text-xs font-medium text-muted">Cần kiểm duyệt</p>
-                <p className="font-display mt-2 text-3xl font-bold text-ink">
+                <p className="text-xs font-medium text-muted">Cần rà soát</p>
+                <p className="font-display mt-2 text-3xl font-bold tabular-nums text-ink">
                   {needsReviewCount}{' '}
                   <span className="text-sm font-normal text-muted">câu</span>
                 </p>
@@ -1577,13 +1722,13 @@ function App() {
                 <button
                   type="button"
                   onClick={() => setFilterNeedsReviewOnly((prev) => !prev)}
-                  className={`shrink-0 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                     filterNeedsReviewOnly
-                      ? 'border-[#B45309] bg-[#B45309] text-white'
-                      : 'border-[#FDE68A] bg-surface text-[#B45309] hover:bg-[#FFFBEB] dark:border-amber-700 dark:text-amber-300'
+                      ? 'border-amber-700 bg-amber-700 text-white dark:border-amber-500 dark:bg-amber-500 dark:text-slate-950'
+                      : 'border-amber-300 bg-surface text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/40'
                   }`}
                 >
-                  {filterNeedsReviewOnly ? 'Hiện tất cả' : 'Rà soát ngay'}
+                  {filterNeedsReviewOnly ? 'Hiện tất cả' : 'Lọc đề cần rà'}
                 </button>
               )}
             </div>
@@ -1591,98 +1736,152 @@ function App() {
 
           <div
             id="dropzone-section"
-            className="mb-6 flex min-h-[76px] flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-dashed border-[#BAE6FD] bg-surface px-4 py-3 shadow-xs dark:border-sky-500/40"
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes('Files')) {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'copy'
+              }
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.files.length) return
+              event.preventDefault()
+              const file = event.dataTransfer.files[0]
+              if (file && !isBusy) {
+                void handleDocumentUpload(file)
+              }
+            }}
+            className="mb-6 rounded-2xl border-2 border-dashed border-accent-border bg-surface px-4 py-4 shadow-xs sm:px-5"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7] dark:bg-sky-950 dark:text-sky-300">
-                <UploadCloud size={20} aria-hidden="true" />
+            <div className="flex min-h-[60px] flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                  {busyAction === 'import' ? (
+                    <LoaderCircle className="animate-spin" size={21} aria-hidden="true" />
+                  ) : (
+                    <UploadCloud size={21} aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold leading-snug text-ink">
+                    {busyAction === 'import'
+                      ? pdfProgress
+                        ? `Đang đọc trang ${pdfProgress.currentPage} / ${pdfProgress.totalPages}...`
+                        : 'Đang phân tích cấu trúc đề, công thức và hình ảnh...'
+                      : 'Kéo thả file .DOCX, .PDF hoặc .ZIP để tạo đề'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Hỗ trợ PDF 1–2 cột, công thức và hình ảnh (thả vào bất kỳ đâu)
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-ink">
-                  Kéo thả file .DOCX, .PDF (1–2 cột) vào đây để tách câu hỏi tự động
-                </p>
-                <p className="text-xs text-muted">
-                  Hoặc thả file vào bất kỳ đâu trên cửa sổ
-                </p>
+
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink shadow-xs transition hover:bg-accent-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                  <FileUp size={14} aria-hidden="true" />
+                  Chọn file đề
+                  <input
+                    type="file"
+                    accept=".docx,.doc,.pdf,.zip"
+                    disabled={isBusy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (file) void handleDocumentUpload(file)
+                      event.target.value = ''
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface-subtle px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                    {busyAction === 'import' ? (
+                      <LoaderCircle className="animate-spin" size={14} />
+                    ) : (
+                      <FileUp size={14} aria-hidden="true" />
+                    )}
+                    Nhập .ZIP
+                    <input
+                      type="file"
+                      accept=".zip"
+                      disabled={isBusy}
+                      onChange={(event) => void handleFileChange(event)}
+                      className="sr-only"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasteTitle('')
+                      setPasteContent('')
+                      setShowPasteModal(true)
+                    }}
+                    disabled={isBusy}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface-subtle px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <ClipboardPaste size={14} aria-hidden="true" />
+                    Dán văn bản
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCreateBlankQuiz()}
+                    disabled={isBusy}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface-subtle px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {busyAction === 'create-blank' ? (
+                      <LoaderCircle className="animate-spin" size={14} />
+                    ) : (
+                      <Plus size={14} aria-hidden="true" />
+                    )}
+                    Tạo đề trống
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Suspense fallback={null}>
-                <div className="hidden">
-                  <FileDropzone
-                    onQuizImported={(quizId) => void handleQuizImported(quizId)}
-                  />
-                </div>
-              </Suspense>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 dark:text-[#111827]">
-                <FileUp size={14} aria-hidden="true" />
-                Chọn từ máy
-                <input
-                  type="file"
-                  accept=".docx,.pdf,.zip"
-                  disabled={isBusy}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    if (file && file.name.toLowerCase().endsWith('.zip')) {
-                      void handleFileChange(event)
-                    } else if (file) {
-                      const input = document.querySelector<HTMLInputElement>(
-                        '#dropzone-section input[type="file"][accept*="docx"]',
-                      )
-                      if (input) {
-                        const dt = new DataTransfer()
-                        dt.items.add(file)
-                        input.files = dt.files
-                        input.dispatchEvent(new Event('change', { bubbles: true }))
-                      }
-                    }
-                    event.target.value = ''
-                  }}
-                  className="sr-only"
-                />
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-                {busyAction === 'import' ? (
-                  <LoaderCircle className="animate-spin" size={14} />
-                ) : (
-                  <FileUp size={14} aria-hidden="true" />
-                )}
-                Nhập .ZIP
-                <input
-                  type="file"
-                  accept=".zip"
-                  disabled={isBusy}
-                  onChange={(event) => void handleFileChange(event)}
-                  className="sr-only"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setPasteTitle('')
-                  setPasteContent('')
-                  setShowPasteModal(true)
-                }}
-                disabled={isBusy}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-ink">
+                  Đáp án trong file tải lên
+                </p>
+                <p className="text-xs text-muted">
+                  {keepImportedAnswers
+                    ? 'Giữ nguyên đáp án đúng được đánh dấu hoặc đính kèm trong file.'
+                    : 'Chỉ lấy câu hỏi và các phương án trả lời, loại bỏ hoàn toàn đáp án sẵn có.'}
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Tùy chọn giữ đáp án khi tải lên bộ đề"
+                className="inline-flex shrink-0 rounded-xl border border-line bg-surface-subtle p-1"
               >
-                <ClipboardPaste size={14} aria-hidden="true" />
-                Dán văn bản
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCreateBlankQuiz()}
-                disabled={isBusy}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {busyAction === 'create-blank' ? (
-                  <LoaderCircle className="animate-spin" size={14} />
-                ) : (
-                  <Plus size={14} aria-hidden="true" />
-                )}
-                Tạo đề trống
-              </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={keepImportedAnswers}
+                  onClick={() => setKeepImportedAnswers(true)}
+                  disabled={isBusy}
+                  className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    keepImportedAnswers
+                      ? 'bg-accent text-accent-ink shadow-xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  Có · Giữ đáp án
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!keepImportedAnswers}
+                  onClick={() => setKeepImportedAnswers(false)}
+                  disabled={isBusy}
+                  className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    !keepImportedAnswers
+                      ? 'bg-accent text-accent-ink shadow-xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  Không · Bỏ đáp án
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1697,24 +1896,7 @@ function App() {
 
           <GlobalDragOverlay
             enabled={screen === 'home' && !isBusy}
-            onFileDrop={(file) => {
-              if (file.name.toLowerCase().endsWith('.zip')) {
-                void importQuizFromZip(file).then(async (imported) => {
-                  await handleQuizImported(imported.id)
-                  setNotice(`Đã nhập bộ đề “${imported.title}”.`)
-                })
-              } else {
-                const input = document.querySelector<HTMLInputElement>(
-                  '#dropzone-section input[type="file"][accept*="docx"]',
-                )
-                if (input) {
-                  const dt = new DataTransfer()
-                  dt.items.add(file)
-                  input.files = dt.files
-                  input.dispatchEvent(new Event('change', { bubbles: true }))
-                }
-              }
-            }}
+            onFileDrop={(file) => void handleDocumentUpload(file)}
           />
 
           <FloatingToast message={notice} onClose={() => setNotice(null)} />
@@ -1722,27 +1904,28 @@ function App() {
           <section id="library-section" aria-label="Danh sách bộ đề">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-base font-bold">
-                Thư viện đề của bạn ({quizzes.length})
+                Bộ đề của bạn ({quizzes.length})
               </h2>
               <form
                 onSubmit={(event) => {
                   event.preventDefault()
                   void handleImportByCode()
                 }}
-                className="flex items-center gap-2"
+                className="flex w-full items-center gap-2 sm:w-auto"
               >
                 <input
                   type="text"
                   value={shareCodeInput}
                   onChange={(event) => setShareCodeInput(event.target.value)}
                   placeholder="Nhập mã đề (vd: LUAT01)"
+                  aria-label="Nhập mã đề chia sẻ"
                   disabled={isBusy}
-                  className="w-44 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium uppercase placeholder:normal-case outline-none transition focus:border-accent"
+                  className="min-h-[44px] flex-1 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium uppercase text-ink outline-none transition placeholder:normal-case focus:border-accent sm:min-h-[38px] sm:w-48 sm:flex-none"
                 />
                 <button
                   type="submit"
                   disabled={isBusy || !shareCodeInput.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-muted disabled:ring-1 disabled:ring-line sm:min-h-[38px]"
                 >
                   {busyAction === 'code' ? (
                     <LoaderCircle className="animate-spin" size={13} />
@@ -1771,13 +1954,26 @@ function App() {
                 {quizzes
                   .filter((quiz) =>
                     filterNeedsReviewOnly
-                      ? quiz.questions.some((q) => q.correctOptionId === null)
+                      ? quiz.questions.some(
+                          (q) =>
+                            q.correctOptionId === null ||
+                            q.confidenceScore < 100 ||
+                            q.parseWarnings.length > 0,
+                        )
                       : true,
                   )
                   .map((quiz) => {
                     const unansweredCount = quiz.questions.filter(
                       (question) => question.correctOptionId === null,
                     ).length
+                    const warningOnlyCount = quiz.questions.filter(
+                      (question) =>
+                        question.correctOptionId !== null &&
+                        (question.confidenceScore < 100 ||
+                          question.parseWarnings.length > 0),
+                    ).length
+                    const quizNeedsReviewCount =
+                      unansweredCount + warningOnlyCount
                     const hasDraft = draftSession?.quizId === quiz.id
                     const answeredInDraft = hasDraft
                       ? Object.keys(draftSession.answers).length
@@ -1797,20 +1993,24 @@ function App() {
                     return (
                       <article
                         key={quiz.id}
-                        className="relative flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface p-5 shadow-xs transition hover:border-accent/40"
+                        className="relative flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface p-5 shadow-xs transition hover:border-accent/50"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="rounded-md bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-semibold uppercase text-[#0369A1] dark:bg-sky-950 dark:text-sky-300">
+                              <span className="rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold uppercase text-accent">
                                 {quiz.sourceFileType}
                               </span>
                               {unansweredCount > 0 ? (
-                                <span className="whitespace-nowrap rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-medium text-[#B45309] dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200">
+                                <span className="whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200">
                                   Thiếu {unansweredCount} đáp án
                                 </span>
+                              ) : warningOnlyCount > 0 ? (
+                                <span className="whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200">
+                                  Cần rà {warningOnlyCount} câu
+                                </span>
                               ) : (
-                                <span className="whitespace-nowrap rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-0.5 text-xs font-medium text-[#15803D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200">
+                                <span className="whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200">
                                   Đủ đáp án
                                 </span>
                               )}
@@ -1827,7 +2027,7 @@ function App() {
                                 }
                                 aria-label={`Thao tác khác cho ${displayTitle}`}
                                 aria-expanded={isMenuOpen}
-                                className="rounded-lg p-1.5 text-muted transition hover:bg-app-bg hover:text-ink"
+                                className="rounded-lg p-2 text-muted transition hover:bg-app-bg hover:text-ink"
                               >
                                 <MoreVertical size={16} aria-hidden="true" />
                               </button>
@@ -1865,7 +2065,7 @@ function App() {
                                       void handleDelete(quiz)
                                     }}
                                     disabled={isBusy}
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#B91C1C] transition hover:bg-[#FEF2F2] disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950/30"
                                   >
                                     <Trash2 size={14} aria-hidden="true" />
                                     Xóa bộ đề
@@ -1901,7 +2101,7 @@ function App() {
                                   setEditingTitleValue(quiz.title)
                                 }}
                                 title="Nhấp đúp hoặc bấm biểu tượng bút để đổi tên"
-                                className="line-clamp-2 flex-1 text-base font-bold leading-[1.45] text-ink"
+                                className="line-clamp-2 min-w-0 flex-1 break-words text-base font-bold leading-[1.45] text-ink"
                               >
                                 {displayTitle}
                               </h3>
@@ -1919,7 +2119,7 @@ function App() {
                             </div>
                           )}
 
-                          <p className="mt-1 text-xs text-muted">
+                          <p className="mt-1 text-xs tabular-nums text-muted">
                             {totalQuestions} câu hỏi · Cập nhật{' '}
                             {formatUpdatedAt(quiz.updatedAt)}
                           </p>
@@ -1927,20 +2127,20 @@ function App() {
 
                         <div className="space-y-3">
                           <div>
-                            <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+                            <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums text-muted">
                               <span>
                                 Tiến độ ôn tập: {answeredInDraft} /{' '}
                                 {totalQuestions} câu
                               </span>
                               {hasDraft && (
-                                <span className="font-semibold text-[#D97706] dark:text-amber-400">
+                                <span className="font-semibold text-amber-700 dark:text-amber-300">
                                   {progressPercent}%
                                 </span>
                               )}
                             </div>
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-app-bg">
                               <div
-                                className="h-full rounded-full bg-[#0284C7] transition-all dark:bg-sky-400"
+                                className="h-full rounded-full bg-accent transition-all"
                                 style={{ width: `${progressPercent}%` }}
                               />
                             </div>
@@ -1951,7 +2151,7 @@ function App() {
                               type="button"
                               onClick={() => openSessionConfig(quiz)}
                               disabled={isBusy}
-                              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0284C7] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0369A1] disabled:opacity-50 dark:bg-sky-500 dark:text-[#0F172A] dark:hover:bg-sky-400"
+                              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-50"
                             >
                               <Play size={14} aria-hidden="true" />
                               {hasDraft
@@ -1962,14 +2162,14 @@ function App() {
                               type="button"
                               onClick={() => openQuizReview(quiz.id)}
                               disabled={isBusy}
-                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-medium transition disabled:opacity-50 ${
-                                unansweredCount > 0
-                                  ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-amber-100/70 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
-                                  : 'border-[#E6E4DD] bg-[#F7F6F2] text-ink hover:border-accent hover:text-accent dark:border-line dark:bg-app-bg'
+                              className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-medium transition disabled:opacity-50 ${
+                                quizNeedsReviewCount > 0
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/70 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
+                                  : 'border-line bg-surface-subtle text-ink hover:border-accent hover:text-accent'
                               }`}
                             >
                               <Check size={14} aria-hidden="true" />
-                              Kiểm duyệt
+                              Sửa đề
                             </button>
                           </div>
                         </div>
@@ -2003,21 +2203,23 @@ function App() {
             role="dialog"
           >
             <div className="mb-6 flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-muted">Chuẩn bị phiên</p>
+              <div className="min-w-0 flex-1">
                 <h2
                   id="session-config-title"
-                  className="mt-1 text-xl font-semibold"
+                  className="break-words text-xl font-semibold"
                 >
                   {configQuiz.title}
                 </h2>
+                <p className="mt-1 text-sm text-muted">
+                  Thiết lập chế độ và phạm vi làm bài
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setConfigQuiz(null)}
                 disabled={isBusy}
                 aria-label="Đóng cấu hình phiên"
-                className="rounded-xl p-2 text-muted transition hover:bg-app-bg hover:text-ink disabled:opacity-50"
+                className="shrink-0 rounded-xl p-2 text-muted transition hover:bg-app-bg hover:text-ink disabled:opacity-50"
               >
                 <X size={20} aria-hidden="true" />
               </button>
@@ -2224,7 +2426,7 @@ function App() {
                 type="button"
                 onClick={() => void handleStartSession()}
                 disabled={isBusy}
-                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busyAction?.startsWith('start-') ? (
                   <LoaderCircle className="animate-spin" size={16} />
@@ -2254,9 +2456,9 @@ function App() {
             role="dialog"
           >
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <h2 id="paste-quiz-title" className="text-lg font-semibold">
-                  Tạo đề từ văn bản thô
+              <div className="min-w-0 flex-1">
+                <h2 id="paste-quiz-title" className="break-words text-lg font-semibold">
+                  Tạo đề từ văn bản
                 </h2>
                 <p className="mt-1 text-xs text-muted">
                   Dán danh sách câu hỏi (Câu 1..., A..., B..., C..., D...) để tách tự động.
@@ -2266,7 +2468,7 @@ function App() {
                 type="button"
                 onClick={() => setShowPasteModal(false)}
                 aria-label="Đóng hộp thoại"
-                className="rounded-lg p-2 text-muted hover:bg-app-bg hover:text-ink"
+                className="shrink-0 rounded-lg p-2 text-muted hover:bg-app-bg hover:text-ink"
               >
                 <X size={18} aria-hidden="true" />
               </button>
@@ -2285,6 +2487,43 @@ function App() {
               placeholder="Câu 1: ...&#10;A. ...&#10;B. ..."
               className="w-full resize-y rounded-xl border border-line bg-app-bg px-3 py-2.5 text-sm outline-none focus:border-accent"
             />
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle px-3.5 py-2.5">
+              <span className="text-xs font-medium text-ink">
+                Đáp án có sẵn trong văn bản:
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Giữ đáp án khi tạo từ văn bản"
+                className="inline-flex rounded-lg border border-line bg-surface p-0.5"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={keepImportedAnswers}
+                  onClick={() => setKeepImportedAnswers(true)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    keepImportedAnswers
+                      ? 'bg-accent text-accent-ink'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  Có · Giữ đáp án
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!keepImportedAnswers}
+                  onClick={() => setKeepImportedAnswers(false)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    !keepImportedAnswers
+                      ? 'bg-accent text-accent-ink'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  Không · Bỏ đáp án
+                </button>
+              </div>
+            </div>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
@@ -2297,7 +2536,7 @@ function App() {
                 type="button"
                 onClick={() => void handleCreateFromPaste()}
                 disabled={isBusy}
-                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover disabled:opacity-50"
               >
                 <ClipboardPaste size={15} aria-hidden="true" />
                 Tạo bộ đề

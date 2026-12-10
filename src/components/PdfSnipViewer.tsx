@@ -699,7 +699,7 @@ export function PdfSnipViewer({
                                     'attach_focused',
                                   )
                                 }
-                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 <Scissors size={14} aria-hidden="true" />
                                 Gắn vào câu đang chọn

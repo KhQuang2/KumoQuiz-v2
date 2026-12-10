@@ -56,25 +56,33 @@ export function GlobalDragOverlay({
       }
     }
 
+    function handleDragEnd(): void {
+      dragDepth = 0
+      setIsDragging(false)
+    }
+
     window.addEventListener('dragenter', handleDragEnter)
     window.addEventListener('dragover', handleDragOver)
     window.addEventListener('dragleave', handleDragLeave)
     window.addEventListener('drop', handleDrop)
+    window.addEventListener('dragend', handleDragEnd)
 
     return () => {
       window.removeEventListener('dragenter', handleDragEnter)
       window.removeEventListener('dragover', handleDragOver)
       window.removeEventListener('dragleave', handleDragLeave)
       window.removeEventListener('drop', handleDrop)
+      window.removeEventListener('dragend', handleDragEnd)
+      setIsDragging(false)
     }
   }, [enabled, onFileDrop])
 
   if (!enabled || !isDragging) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0284C7]/15 p-6 backdrop-blur-xs dark:bg-sky-950/50">
-      <div className="flex w-full max-w-xl flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#0284C7] bg-surface px-8 py-14 text-center shadow-2xl dark:border-sky-400">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0284C7] dark:bg-sky-950 dark:text-sky-300">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-accent/15 p-6 backdrop-blur-xs">
+      <div className="flex w-full max-w-xl flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-accent bg-surface px-8 py-14 text-center shadow-2xl">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent">
           <UploadCloud className="h-7 w-7" />
         </div>
         <p className="font-display text-lg font-bold text-ink">

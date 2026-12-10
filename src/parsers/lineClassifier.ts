@@ -37,7 +37,7 @@ export type LineClassification =
       }>
     }
   | { type: 'INLINE_ANSWER'; answerLabel: string }
-  | { type: 'ANSWER_TABLE_HEADER' }
+  | { type: 'ANSWER_TABLE_HEADER'; targetSection?: string }
   | { type: 'CONTINUATION'; text: string; html: string }
 
 interface OptionPrefix {
@@ -45,8 +45,11 @@ interface OptionPrefix {
   endIndex: number
 }
 
+const KNOWN_PROPER_ABBREVIATION_PREFIX =
+  /^[ \t]*[A-F]\.[ \t]*(?:Mác|Ăngghen|Lênin|Xmít|Xmit|Phuriê|Ôoen|Ricácđô|Hêghen|Phoiơbắc|Bônapactơ|Causky|Đuyrinh|Stalin)\b/u
+
 function getOptionPrefix(text: string): OptionPrefix | undefined {
-  const match = /^[ \t]*([A-Fa-f])[.)]/.exec(text)
+  const match = /^[ \t]*([A-Fa-f])[.)](?![A-Za-z]\.)/.exec(text)
   if (!match) return undefined
 
   return {
@@ -74,10 +77,33 @@ function getSectionTitle(text: string): string | undefined {
   return undefined
 }
 
-function isAnswerTableHeader(text: string): boolean {
-  return /^[ \t]*(?:BẢNG[ \t]+ĐÁP[ \t]+ÁN|ĐÁP[ \t]+ÁN[ \t]+THAM[ \t]+KHẢO)[ \t]*(?:[:.-][ \t]*.*)?$/i.test(
-    text,
-  )
+function getAnswerTableHeader(
+  text: string,
+): { targetSection?: string } | undefined {
+  const trimmed = text.trim()
+  if (trimmed.length === 0) return undefined
+
+  const scopedMatch =
+    /^(?:BẢNG[ \t]+)?ĐÁP[ \t]+ÁN(?:[ \t]+THAM[ \t]+KHẢO)?[ \t]+((?:CHƯƠNG|PHẦN|BÀI|MÃ[ \t]+ĐỀ)[ \t]+(?:\d+|[IVXLCDM]+))\b(?:[ \t]*[:.-][ \t]*.*)?$/i.exec(
+      trimmed,
+    )
+  if (scopedMatch) {
+    return { targetSection: scopedMatch[1].trim() }
+  }
+
+  if (
+    /^(?:BẢNG[ \t]+ĐÁP[ \t]+ÁN|ĐÁP[ \t]+ÁN[ \t]+THAM[ \t]+KHẢO)(?:[ \t]*[:.-][ \t]*.*)?$/i.test(
+      trimmed,
+    )
+  ) {
+    return {}
+  }
+
+  if (/^ĐÁP[ \t]+ÁN[ \t]*[:.-]?[ \t]*$/i.test(trimmed)) {
+    return {}
+  }
+
+  return undefined
 }
 
 function getExplicitQuestion(
@@ -124,30 +150,143 @@ function getInlineAnswer(text: string): string | undefined {
   return match?.[1].toUpperCase()
 }
 
+function isNextSequentialLabel(previousLabel: string, nextLabel: string): boolean {
+  return nextLabel.charCodeAt(0) === previousLabel.charCodeAt(0) + 1
+}
+
+interface CandidateInlineMarker {
+  label: string
+  markerIndex: number
+  contentStartIndex: number
+  hasColumnTab: boolean
+  hasWideSpacing: boolean
+  hasSentenceBoundary: boolean
+  hasSpaceAfterDelimiter: boolean
+}
+
+function hasSequentialSuccessor(
+  candidates: CandidateInlineMarker[],
+  fromIndex: number,
+  currentLabel: string,
+): boolean {
+  for (let index = fromIndex + 1; index < candidates.length; index += 1) {
+    const nextCandidate = candidates[index]
+    if (
+      nextCandidate.hasSpaceAfterDelimiter &&
+      isNextSequentialLabel(currentLabel, nextCandidate.label)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function isTrueFalseInlinePair(
+  text: string,
+  startIndex: number,
+  marker: CandidateInlineMarker,
+): boolean {
+  if (marker.label !== 'B') return false
+  const firstText = text
+    .slice(startIndex, marker.markerIndex)
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .toLowerCase()
+  const secondText = text
+    .slice(marker.contentStartIndex)
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .toLowerCase()
+
+  return (
+    (firstText === 'đúng' && secondText === 'sai') ||
+    (firstText === 'sai' && secondText === 'đúng') ||
+    (firstText === 'true' && secondText === 'false') ||
+    (firstText === 'false' && secondText === 'true')
+  )
+}
+
 function getInlineOptionMarkers(
   text: string,
   startIndex: number,
+  firstOptionLabel: string,
 ): Array<{
   label: string
   markerIndex: number
   contentStartIndex: number
 }> {
+  const candidates: CandidateInlineMarker[] = []
+  const markerPattern = /([ \t]+)([A-Fa-f])[.)](?=[ \t]*\S)/g
+  markerPattern.lastIndex = startIndex
+
+  let match: RegExpExecArray | null
+  while ((match = markerPattern.exec(text)) !== null) {
+    const leadingSpaces = match[1]
+    const label = match[2].toUpperCase()
+    const markerIndex = match.index + leadingSpaces.length
+    const contentStartIndex = markerIndex + match[2].length + 1
+    const charBeforeSpaces = match.index > 0 ? text[match.index - 1] : ''
+
+    candidates.push({
+      label,
+      markerIndex,
+      contentStartIndex,
+      hasColumnTab: leadingSpaces.includes('\t'),
+      hasWideSpacing: leadingSpaces.length >= 2,
+      hasSentenceBoundary:
+        /[.;?!:)]/.test(charBeforeSpaces) && leadingSpaces.length >= 1,
+      hasSpaceAfterDelimiter: /^[ \t]+\S/.test(text.slice(contentStartIndex)),
+    })
+  }
+
   const markers: Array<{
     label: string
     markerIndex: number
     contentStartIndex: number
   }> = []
-  const markerPattern = /[ \t]+([A-Fa-f])[.)](?=[ \t]+\S)/g
-  markerPattern.lastIndex = startIndex
+  const normalizedFirstLabel = firstOptionLabel.toUpperCase()
+  let lastAcceptedLabel = normalizedFirstLabel
+  let lastContentStart = startIndex
 
-  let match: RegExpExecArray | null
-  while ((match = markerPattern.exec(text)) !== null) {
-    const markerIndex = match.index + match[0].indexOf(match[1])
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index]
+    const hasContentBefore =
+      text.slice(lastContentStart, candidate.markerIndex).trim().length > 0
+    if (!hasContentBefore) {
+      continue
+    }
+
+    const isProperAbbreviation =
+      !candidate.hasColumnTab &&
+      !candidate.hasWideSpacing &&
+      KNOWN_PROPER_ABBREVIATION_PREFIX.test(text.slice(candidate.markerIndex))
+    if (isProperAbbreviation) {
+      continue
+    }
+
+    const isSequential = isNextSequentialLabel(lastAcceptedLabel, candidate.label)
+    const isStrongBoundary =
+      candidate.hasColumnTab ||
+      candidate.hasWideSpacing ||
+      (candidate.hasSentenceBoundary && isSequential)
+    const isPartOfSequentialChain =
+      isSequential &&
+      candidate.hasSpaceAfterDelimiter &&
+      (lastAcceptedLabel !== normalizedFirstLabel ||
+        hasSequentialSuccessor(candidates, index, candidate.label) ||
+        isTrueFalseInlinePair(text, startIndex, candidate))
+
+    if (!isStrongBoundary && !isPartOfSequentialChain) {
+      continue
+    }
+
     markers.push({
-      label: match[1].toUpperCase(),
-      markerIndex,
-      contentStartIndex: markerIndex + match[1].length + 1,
+      label: candidate.label,
+      markerIndex: candidate.markerIndex,
+      contentStartIndex: candidate.contentStartIndex,
     })
+    lastAcceptedLabel = candidate.label
+    lastContentStart = candidate.contentStartIndex
   }
 
   return markers
@@ -161,6 +300,16 @@ export function classifyLine(
     fileUsesExplicitMarkers: boolean
   },
 ): LineClassification {
+  const answerTableHeader = getAnswerTableHeader(line.text)
+  if (answerTableHeader) {
+    return {
+      type: 'ANSWER_TABLE_HEADER',
+      ...(answerTableHeader.targetSection
+        ? { targetSection: answerTableHeader.targetSection }
+        : {}),
+    }
+  }
+
   const sectionTitle = getSectionTitle(line.text)
   if (sectionTitle !== undefined) {
     return { type: 'SECTION', title: sectionTitle }
@@ -169,10 +318,6 @@ export function classifyLine(
   const question = getExplicitQuestion(line)
   if (question) return question
 
-  if (isAnswerTableHeader(line.text)) {
-    return { type: 'ANSWER_TABLE_HEADER' }
-  }
-
   const answerLabel = getInlineAnswer(line.text)
   if (answerLabel) {
     return { type: 'INLINE_ANSWER', answerLabel }
@@ -180,25 +325,37 @@ export function classifyLine(
 
   const option = getOptionPrefix(line.text)
   if (option) {
-    const markers = getInlineOptionMarkers(line.text, option.endIndex)
-    const firstInlineMarker = markers[0]
-    const contentEndIndex = firstInlineMarker
-      ? firstInlineMarker.markerIndex -
-        (line.text
-          .slice(0, firstInlineMarker.markerIndex)
-          .match(/[ \t]*$/)?.[0].length ?? 0)
-      : line.text.length
+    const markers = getInlineOptionMarkers(
+      line.text,
+      option.endIndex,
+      option.label,
+    )
+    const isSuspiciousFirstOption =
+      context?.isInsideQuestionWithoutOptions === true &&
+      option.label !== 'A' &&
+      markers.length === 0 &&
+      KNOWN_PROPER_ABBREVIATION_PREFIX.test(line.text)
 
-    return {
-      type: 'OPTION_START',
-      label: option.label,
-      contentText: line.text.slice(option.endIndex, contentEndIndex),
-      contentHtml: sliceHtmlByVisibleRange(
-        line.html,
-        option.endIndex,
-        contentEndIndex,
-      ),
-      ...(markers.length > 0 ? { inlineOptionMarkers: markers } : {}),
+    if (!isSuspiciousFirstOption) {
+      const firstInlineMarker = markers[0]
+      const contentEndIndex = firstInlineMarker
+        ? firstInlineMarker.markerIndex -
+          (line.text
+            .slice(0, firstInlineMarker.markerIndex)
+            .match(/[ \t]*$/)?.[0].length ?? 0)
+        : line.text.length
+
+      return {
+        type: 'OPTION_START',
+        label: option.label,
+        contentText: line.text.slice(option.endIndex, contentEndIndex),
+        contentHtml: sliceHtmlByVisibleRange(
+          line.html,
+          option.endIndex,
+          contentEndIndex,
+        ),
+        ...(markers.length > 0 ? { inlineOptionMarkers: markers } : {}),
+      }
     }
   }
 
