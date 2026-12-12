@@ -53,7 +53,7 @@ import {
   type QuizSessionConfig,
 } from './utils/quizSession'
 
-const PUBLIC_QUIZ_FILES = ['phap-luat.zip']
+const PUBLIC_QUIZ_FILES = ['phap-luat.zip', 'cnxh.zip']
 const PUBLIC_QUIZ_STORAGE_KEY = 'kumo_imported_public_files'
 
 const QuizReviewPage = lazy(() => import('./pages/QuizReviewPage'))
